@@ -23,9 +23,6 @@ class NestNode:
     name = None  # class name
     count = 0.0  # from endog (for leaves; for nests it's sum of children)
 
-    # nest-only:
-    utility_extra = 0.0  # utility from exog vals for the nest, if any
-
     def __init__(self, name=None, children=[]):
         self.name = name
         self.children = list(children)
@@ -139,15 +136,11 @@ class NestSpec:
             node.is_valid = False
             node.utility = 0.0
             node.count = 0.0
-            node.utility_extra = 0.0
 
     def set_data_on_classi(self, i, utility, count, is_valid=True):
         self.nodes[i].utility = utility
         self.nodes[i].count = count
         self.nodes[i].is_valid = is_valid
-
-    def set_utility_extra_on_nesti(self, i, utility_extra):
-        self.nodes[i].utility_extra = utility_extra
 
     def set_nest_mods(self, arr):
         """
@@ -189,8 +182,7 @@ class NestSpec:
                     z[i] = ul[i][0]
                 node.utility = ad_logsumexp(ad.log(z) + u)
                 node.is_valid = 1.0 - m_is_valid
-                toret = node.utility * node.nest_mod
-                return node.is_valid, toret + node.utility_extra
+                return node.is_valid, node.utility * node.nest_mod
             return node.is_valid, node.is_valid * node.utility / node.nest_mod
 
         handle_node(self.root)
@@ -200,7 +192,6 @@ class NestSpec:
         Before using loglike or get_prob:
         - call clear_data (if necessary)
         - call set_data_on_classi for each
-        - call set_utility_extra_on_nesti for each
         - call set_nest_mods
         - then call eval_nest_data (which uses all the above)
         """

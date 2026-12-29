@@ -300,18 +300,7 @@ class NestedLogitModel(ModelBase):
         nestsets = [set() for _ in self.nestspec.nodes]
         write_nestsets(self.nestspec.root, nestsets)
 
-        def write_nodes(nodei, class_names, nodes):
-            if nestsets[nodei].issubset(class_names):
-                nodes.append(nodei)
-                class_names -= nestsets[nodei]
-                if not class_names:
-                    return True
-            for child in self.nestspec.nodes[nodei].children:
-                if write_nodes(child.i, class_names, nodes):
-                    return True
-            return False
-
-        utilities = [0.0 for _ in self.nestspec.nodes]
+        utilities = [0.0 for _ in range(self.nestspec.num_classes)]
         for i in range(len(self.coefs_l)):
             for data_name, names_raw in self.coefs_l[i][1].items():
                 if data_name is None:
@@ -325,10 +314,8 @@ class NestedLogitModel(ModelBase):
                         for n in names_raw
                     ]
                 )
-                nodes = []
-                write_nodes(self.nestspec.root.i, class_names, nodes)
-                for nodei in nodes:
-                    utilities[nodei] += term
+                for class_name in class_names:
+                    utilities[self.nestspec.name_to_node[class_name].i] += term
 
         self.nestspec.clear_data()
         for j in range(self.nestspec.num_classes):
@@ -340,8 +327,6 @@ class NestedLogitModel(ModelBase):
             endog_name = self.classes[class_name]
             count = data_row[self.data_name_to_i[endog_name]]
             self.nestspec.set_data_on_classi(j, utilities[j], count, av_var)
-        for j in range(self.nestspec.num_classes, len(nestsets)):
-            self.nestspec.set_utility_extra_on_nesti(j, utilities[j])
         self.nestspec.eval_nest_data()
 
     def _loglike_casadi_sym(self):
