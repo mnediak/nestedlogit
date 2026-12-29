@@ -2,15 +2,15 @@ import casadi as ad
 import numpy as np
 
 
-def ad_logsumexp(a):
-    if isinstance(a, ad.SX):
-        # this function actually doesn't work as of CasADi 3.6.3
-        # I'mma just use my own implementation
-        if not a.is_column():
-            raise ValueError("a is not a column vector")
-        mx = ad.mmax(a)
-        return mx + ad.log(ad.sum1(ad.exp(a - mx)))
-    return ad.logsumexp(a)
+def ad_available_logsumexp(u, z, none_available):
+    """
+    log(sum(z * exp(u))) over the available children (z > 0).
+    Returns 0 where none_available is 1. Never takes the log of zero there,
+    because NaN derivatives would survive multiplication by zero.
+    """
+    v = ad.if_else(z > 0, u, -np.inf)
+    mx = ad.if_else(none_available > 0, 0.0, ad.mmax(v))
+    return mx + ad.log(ad.sum1(z * ad.exp(v - mx)) + none_available)
 
 
 def random_multinomial(bitgen, n, p, size):

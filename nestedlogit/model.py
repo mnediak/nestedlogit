@@ -282,8 +282,28 @@ class NestedLogitModel(ModelBase):
         }
         super().__init__(data, default_params_dict, casadi_function_opts)
 
+        self._check_availability()
         self.default_lbx = self._concat_vals(-np.inf, 0.1)
         self.default_ubx = self._concat_vals(np.inf, 1.0)
+
+    def _check_availability(self):
+        """Raises ValueError if some row has no available alternative."""
+        if set(self.classes) - set(self.availability_vars):
+            return  # some alternative is always available
+        cols = [
+            self.data_name_to_i[self.availability_vars[c]]
+            for c in self.classes
+        ]
+        bad = []
+        for i in range(0, self.nobs, self.data.max_rows):
+            stop = min(i + self.data.max_rows, self.nobs)
+            rows = self.data.get_data(i, stop)
+            bad.extend(i + np.flatnonzero(~(rows[:, cols] > 0).any(axis=1)))
+        if bad:
+            raise ValueError(
+                f"No alternative is available in row {bad[0]} "
+                f"({len(bad)} row(s) in total)"
+            )
 
     def _concat_vals(self, a, b):
         av = np.full(len(self.coefs_l), a)

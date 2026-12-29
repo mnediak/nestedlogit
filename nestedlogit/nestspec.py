@@ -2,7 +2,7 @@ import casadi as ad
 import numpy as np
 import warnings
 
-from .util import ad_logsumexp
+from .util import ad_available_logsumexp
 
 
 class NestNode:
@@ -188,7 +188,10 @@ class NestSpec:
                 for i in range(len(ul)):
                     u[i] = ul[i][1]
                     z[i] = ul[i][0]
-                node.utility = ad_logsumexp(ad.log(z) + u)
+                # An empty nest gets utility 0 and is_valid 0. The root is left
+                # as NaN: a row with nothing available has no answer.
+                empty = m_is_valid if node.parent else 0.0
+                node.utility = ad_available_logsumexp(u, z, empty)
                 node.is_valid = 1.0 - m_is_valid
                 return node.is_valid, node.utility * node.nest_mod
             return node.is_valid, node.is_valid * node.utility / node.nest_mod
