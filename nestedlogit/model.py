@@ -287,23 +287,64 @@ class NestedLogitModel(ModelBase):
         self.default_ubx = self._concat_vals(np.inf, 1.0)
 
     def _check_availability(self):
-        """Raises ValueError if some row has no available alternative."""
-        if set(self.classes) - set(self.availability_vars):
-            return  # some alternative is always available
-        cols = [
-            self.data_name_to_i[self.availability_vars[c]]
-            for c in self.classes
-        ]
-        bad = []
+        """
+        Raises ValueError unless availability is 0 or 1, every row has an
+        available alternative, and no unavailable alternative was chosen.
+        Rows are numbered from 0.
+        """
+        unknown = [c for c in self.availability_vars if c not in self.classes]
+        if unknown:
+            raise ValueError(
+                f"availability_vars has unknown alternatives: {unknown}"
+            )
+        if not self.availability_vars:
+            return
+        names = list(self.availability_vars)
+        avail_names = list(self.availability_vars.values())
+        avail_cols = [self.data_name_to_i[n] for n in avail_names]
+        count_cols = [self.data_name_to_i[self.classes[c]] for c in names]
+
+        not_binary, chosen, empty = [], [], []
         for i in range(0, self.nobs, self.data.max_rows):
             stop = min(i + self.data.max_rows, self.nobs)
             rows = self.data.get_data(i, stop)
-            bad.extend(i + np.flatnonzero(~(rows[:, cols] > 0).any(axis=1)))
-        if bad:
-            raise ValueError(
-                f"No alternative is available in row {bad[0]} "
-                f"({len(bad)} row(s) in total)"
+            avail = rows[:, avail_cols]
+            counts = rows[:, count_cols]
+            offset = np.array([i, 0])
+            not_binary.append(
+                np.argwhere((avail != 0) & (avail != 1)) + offset
             )
+            chosen.append(np.argwhere((avail == 0) & (counts != 0)) + offset)
+            if len(names) == len(self.classes):
+                empty.extend(i + np.flatnonzero((avail == 0).all(axis=1)))
+
+        not_binary = np.concatenate(not_binary)
+        if len(not_binary):
+            row, j = not_binary[0]
+            raise ValueError(
+                f"'{avail_names[j]}' must be 0 or 1 in every row; "
+                f"see row {row}"
+            )
+        if empty:
+            raise ValueError(
+                f"No alternative is available in row {empty[0]} "
+                f"({len(empty)} row(s) in total)"
+            )
+        chosen = np.concatenate(chosen)
+        messages = []
+        for j, name in enumerate(names):
+            bad = chosen[chosen[:, 1] == j, 0]
+            if len(bad):
+                messages.append(
+                    f"'{name}' was chosen but marked unavailable in "
+                    f"{len(bad)} row(s), first in row {bad[0]}"
+                )
+        if messages:
+            messages.append(
+                "Correct the data, or set these counts to 0 to leave the "
+                "choices out of the estimation on purpose"
+            )
+            raise ValueError("\n".join(messages))
 
     def _concat_vals(self, a, b):
         av = np.full(len(self.coefs_l), a)

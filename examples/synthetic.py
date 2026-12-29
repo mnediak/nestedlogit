@@ -91,7 +91,9 @@ res = model.fit(ipopt_options={"print_level": 5})
 res.use_fit_null(ipopt_options={"print_level": 3})
 print(res.summary())
 
-exog["nop_available"][:] = 0
+# estimate from purchases only: no-purchase is neither available nor counted
+exog["nop_available"] = 0.0
+endog["nop"] = 0
 print("nop not available")
 
 model = init_model(
