@@ -30,6 +30,11 @@ class ModelBase:
         }
         self.df_resid = self.nobs - self.num_params
 
+    @cached_property
+    def num_choices(self):
+        """Number of choices, the sample size for BIC. One per row here."""
+        return self.nobs
+
     def params_arr(self, params, default_params=None):
         """
         If params is ndarray, returns flattened.
@@ -128,8 +133,7 @@ class ModelBase:
             res += res.T - scipy.sparse.diags(res.diagonal(), format="csc")
         return res if sparse_out else res.toarray()
 
-    def _fit_result(self, params, convergence_msg):
-        # TODO: USE convergence_msg
+    def _fit_result(self, params, converged, convergence_msg):
         Hval = self.hessian(params)
         try:
             Hinv = scipy.linalg.inv(-Hval)
@@ -137,7 +141,7 @@ class ModelBase:
             print("Information matrix:", -Hval)
             print("Eigenvalues:", scipy.linalg.eigh(-Hval)[0])
             raise
-        return ModelResults(self, params, Hinv)
+        return ModelResults(self, params, Hinv, converged, convergence_msg)
 
     def fit(self, start_params, lbx, ubx, ipopt_options={}, order_pairs=()):
         """
@@ -198,6 +202,14 @@ class ModelBase:
             nlp.add_option(key, value)
         p_opt, info = nlp.solve(self.params_arr(start_params).copy())
         p_opt = np.array(p_opt).flatten()
+        # 0 is solved, 1 is solved to Ipopt's looser "acceptable" tolerance
+        converged = info["status"] in (0, 1)
+        convergence_msg = info["status_msg"].decode()
+        if not converged:
+            warnings.warn(
+                "The optimizer did not converge, so do not use these "
+                f"estimates or standard errors. Ipopt: {convergence_msg}"
+            )
         for i, j in order_pairs:
             if p_opt[i] > p_opt[j] - 1e-4:
                 warnings.warn(
@@ -205,7 +217,7 @@ class ModelBase:
                     "binding: the data do not support this inner nest, and "
                     "the standard errors are not valid"
                 )
-        return self._fit_result(p_opt, info["status_msg"])
+        return self._fit_result(p_opt, converged, convergence_msg)
 
     def fit_null(self):
         """
@@ -404,6 +416,19 @@ class NestedLogitModel(ModelBase):
                 "choices out of the estimation on purpose"
             )
             raise ValueError("\n".join(messages))
+
+    @cached_property
+    def num_choices(self):
+        """
+        Sum of all the choice counts. Unlike nobs, this does not depend on
+        whether identical choices share a row.
+        """
+        cols = [self.data_name_to_i[name] for name in self.endog_names]
+        total = 0.0
+        for i in range(0, self.nobs, self.data.max_rows):
+            stop = min(i + self.data.max_rows, self.nobs)
+            total += self.data.get_data(i, stop)[:, cols].sum()
+        return total
 
     def _concat_vals(self, a, b):
         av = np.full(len(self.coefs_l), a)

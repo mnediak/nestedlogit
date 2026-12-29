@@ -5,17 +5,20 @@ import warnings
 
 
 class ModelResults:
-    def __init__(self, model, params, cov_params):
+    def __init__(self, model, params, cov_params, converged, convergence_msg):
         self.model = model
         self.params = params
         self.cov_params = cov_params
+        self.converged = converged
+        self.convergence_msg = convergence_msg
 
         self.llf = model.loglike(params)
         self.nobs = model.nobs
+        self.num_choices = model.num_choices
         self.df_resid = model.df_resid
         self.num_params = model.num_params
         self.aic = 2 * (self.num_params - self.llf)
-        self.bic = self.nobs * np.log(self.num_params) - 2 * self.llf
+        self.bic = self.num_params * np.log(self.num_choices) - 2 * self.llf
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
@@ -50,6 +53,7 @@ class ModelResults:
             ("No. Observations:", self.nobs),
             ("Df Residuals:", self.df_resid),
             ("Df Model:", self.num_params),
+            ("Converged:", "Yes" if self.converged else "No"),
             ("Log-Likelihood:", "%8.5g" % self.llf),
         ]
         if self.null_results is not None:
@@ -58,6 +62,8 @@ class ModelResults:
                 ("LL-Null:", "%#8.5g" % self.llnull),
                 ("LLR p-value:", "%#6.4g" % self.llr_pvalue),
             ]
+            if not self.null_results.converged:
+                null_res_info.append(("LL-Null Converged:", "No"))
             info_list.extend(null_res_info)
         info_df = pd.DataFrame(info_list)
         toret.append(info_df.to_string(header=False, index=False))
@@ -92,6 +98,11 @@ class ModelResults:
         toret.append(param_info_df.to_string(index=False))
         toret.append(toret[1])
 
+        if not self.converged:
+            toret.append(
+                "WARNING: the optimizer did not converge, so do not use "
+                f"these results.\nIpopt: {self.convergence_msg}"
+            )
         if self.null_results is None:
             toret.append(
                 "Call use_fit_null to get prsquared, llnull, and llr_pvalue."
