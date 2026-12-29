@@ -4,6 +4,7 @@ from functools import cached_property
 import numpy as np
 import pandas as pd
 import scipy
+import warnings
 
 from .util import random_multinomial
 from .nestspec import NestSpec
@@ -137,10 +138,14 @@ class ModelBase:
             raise
         return ModelResults(self, params, Hinv)
 
-    def fit(self, start_params, lbx, ubx, ipopt_options={}):
+    def fit(self, start_params, lbx, ubx, ipopt_options={}, order_pairs=()):
         """
         lbx is lower bounds on parameters, ubx is upper bounds.
+        order_pairs: (i, j) pairs, each requiring params[i] <= params[j].
         """
+        lower = np.array([i for i, _ in order_pairs], dtype=int)
+        upper = np.array([j for _, j in order_pairs], dtype=int)
+        num_pairs = len(order_pairs)
 
         class LoglikeSpec:
             def __init__(self, model):
@@ -153,16 +158,20 @@ class ModelBase:
                 return -self.model.score(params)
 
             def constraints(self, params):
-                return np.empty(0)
+                return params[lower] - params[upper]
 
-            def jacobian(params):
-                return np.empty((0, len(params)))
+            def jacobian(self, params):
+                return np.repeat([1.0, -1.0], num_pairs)
+
+            def jacobianstructure(self):
+                rows = np.tile(np.arange(num_pairs), 2)
+                return (rows, np.concatenate([lower, upper]))
 
             def hessian(self, params, lagrange, obj_factor):
                 H = -obj_factor * self.model.hessian(
                     params, sparse_out=True, tril=True
                 )
-                # + lagrange...
+                # the constraints are linear, so they add nothing here
                 return H.data
 
             def hessianstructure(self):
@@ -177,17 +186,25 @@ class ModelBase:
 
         nlp = cyipopt.Problem(
             n=self.num_params,
-            m=0,
+            m=num_pairs,
             problem_obj=LoglikeSpec(self),
             lb=self.params_arr(lbx, self.default_lbx),
             ub=self.params_arr(ubx, self.default_ubx),
-            cl=np.empty(0),
-            cu=np.empty(0),
+            cl=np.full(num_pairs, -np.inf),
+            cu=np.zeros(num_pairs),
         )
         for key, value in ipopt_options.items():
             nlp.add_option(key, value)
         p_opt, info = nlp.solve(self.params_arr(start_params).copy())
-        return self._fit_result(np.array(p_opt).flatten(), info["status_msg"])
+        p_opt = np.array(p_opt).flatten()
+        for i, j in order_pairs:
+            if p_opt[i] > p_opt[j] - 1e-4:
+                warnings.warn(
+                    f"'{self.param_names[i]}' <= '{self.param_names[j]}' is "
+                    "binding: the data do not support this inner nest, and "
+                    "the standard errors are not valid"
+                )
+        return self._fit_result(p_opt, info["status_msg"])
 
     def fit_null(self):
         """
@@ -403,8 +420,38 @@ class NestedLogitModel(ModelBase):
         res = random_multinomial(bitgen, total_counts, probs, exog.shape[0])
         return pd.DataFrame(res, columns=self._probs_casadi[1])
 
-    def fit(self, start_params={}, lbx={}, ubx={}, ipopt_options={}):
-        return super().fit(start_params, lbx, ubx, ipopt_options)
+    def nest_order_pairs(self):
+        """
+        (inner, outer) parameter indices for each nest inside another nest.
+        Consistency with utility maximization needs inner <= outer.
+        """
+        param_i = {
+            nest: len(self.coefs_l) + k
+            for k, nest_names in enumerate(self.nest_params.values())
+            for nest in nest_names
+        }
+        pairs = [
+            (param_i[child], param_i[nest])
+            for nest, children in self.nests.items()
+            for child in children
+            if child in self.nests
+        ]
+        return [(i, j) for i, j in dict.fromkeys(pairs) if i != j]
+
+    def fit(
+        self,
+        start_params={},
+        lbx={},
+        ubx={},
+        ipopt_options={},
+        enforce_nest_order=True,
+    ):
+        """
+        enforce_nest_order: require the lambda of a nest to be no larger than
+            the lambda of the nest that contains it.
+        """
+        pairs = self.nest_order_pairs() if enforce_nest_order else []
+        return super().fit(start_params, lbx, ubx, ipopt_options, pairs)
 
     def fit_null(self, *args, **kwargs):
         cols = list(self.availability_vars.values()) + self.endog_names

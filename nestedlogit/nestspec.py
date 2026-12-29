@@ -63,6 +63,11 @@ class NestSpec:
                 act_on_node(child, node)
 
         act_on_node(self.root, None)
+        for node in self.nodes:
+            if not node.count:
+                raise ValueError(
+                    f"{node.name} is not reachable: its nests form a cycle"
+                )
         for i in range(len(self.nodes)):
             self.nodes[i].count = 0.0
             self.nodes[i].i = i
@@ -112,8 +117,11 @@ class NestSpec:
             self._add_node(NestNode(name=name, children=child_names))
             for child in child_names:
                 if child in s_class_names:
-                    del free_classes[child]
-        self.root.children = list(free_classes) + list(nests_dict)
+                    # a class listed twice is reported by _finish_init
+                    free_classes.pop(child, None)
+        inner = {c for children in nests_dict.values() for c in children}
+        top_nests = [name for name in nests_dict if name not in inner]
+        self.root.children = list(free_classes) + top_nests
         self._add_node(self.root)
 
         # now replace our names with actual nodes in our children lists
