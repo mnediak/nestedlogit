@@ -118,6 +118,19 @@ def test_shared_attribute_is_needed_if_any_alternative_is_available(limited):
     np.testing.assert_allclose(blank.hessian(PARAMS), full.hessian(PARAMS))
 
 
+def test_shared_attribute_is_needed_if_an_alternative_has_no_availability(
+    limited,
+):
+    """Train has no availability column, so it is offered in every row."""
+    limited["hinc"] = limited["hinc"].astype(float)
+    kwargs = {"availability_vars": {"bus": "av_bus"}}
+    make_model(limited, NESTS, INCOME, **kwargs)
+    row = limited.index[limited["av_bus"] == 0][0]
+    limited.loc[row, "hinc"] = np.nan
+    with pytest.raises(ValueError, match=rf"'hinc' is missing .*row {row}\b"):
+        make_model(limited, NESTS, INCOME, **kwargs)
+
+
 def test_columns_the_model_does_not_use_may_be_incomplete(limited):
     want = build(limited).loglike(PARAMS)
     limited.loc[3, "hinc"] = np.nan
