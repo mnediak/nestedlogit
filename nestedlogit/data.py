@@ -47,6 +47,11 @@ def yx_to_dataframe(data):
     return to_dataframe(data)
 
 
+def to_float_array(data):
+    """Returns data as a float ndarray, with None and pd.NA as NaN."""
+    return pd.DataFrame(data).to_numpy(dtype=np.float64, na_value=np.nan)
+
+
 class AbstractModelData(abc.ABC):
     shape = NotImplemented
     nobs = NotImplemented
@@ -101,7 +106,9 @@ class SimpleModelData(AbstractModelData):
         self.scratch = np.empty((max_rows, self.shape[1]))
 
     def get_data(self, start, stop):
-        self.scratch[: stop - start, :] = self.data.iloc[start:stop]
+        self.scratch[: stop - start, :] = to_float_array(
+            self.data.iloc[start:stop]
+        )
         return self.scratch[: stop - start, :]
 
     def subdata(self, colnames):

@@ -6,6 +6,7 @@ import pandas as pd
 import scipy
 import warnings
 
+from .data import to_float_array
 from .util import random_multinomial
 from .nestspec import NestSpec
 from .results import ModelResults
@@ -282,9 +283,67 @@ class NestedLogitModel(ModelBase):
         }
         super().__init__(data, default_params_dict, casadi_function_opts)
 
+        self._check_complete({name: () for name in self.endog_names})
         self._check_availability()
+        self._check_complete(self._attribute_classes())
         self.default_lbx = self._concat_vals(-np.inf, 0.1)
         self.default_ubx = self._concat_vals(np.inf, 1.0)
+
+    def _term_classes(self, class_or_nest_names):
+        """All the classes that a coefficient's term applies to."""
+        found = set()
+        stack = [self.nestspec.name_to_node[n] for n in class_or_nest_names]
+        while stack:
+            node = stack.pop()
+            if node.children:
+                stack.extend(node.children)
+            else:
+                found.add(node.name)
+        return found
+
+    def _attribute_classes(self):
+        """Dict, each entry is (exog_name: classes whose utility uses it)."""
+        classes = {}
+        for _, spec in self.coefs_l:
+            for name, class_or_nest_names in spec.items():
+                if name is not None:
+                    classes.setdefault(name, set()).update(
+                        self._term_classes(class_or_nest_names)
+                    )
+        return classes
+
+    def _check_complete(self, columns):
+        """
+        columns: dict, each entry is (data_name: classes).
+        Raises ValueError if a value is missing or infinite, except in rows
+        where all of these classes are unavailable. Empty classes means the
+        value is needed in every row. Rows are numbered from 0.
+        """
+        found = {name: [] for name in columns}
+        for i in range(0, self.nobs, self.data.max_rows):
+            stop = min(i + self.data.max_rows, self.nobs)
+            rows = self.data.get_data(i, stop)
+            for name, classes in columns.items():
+                bad = ~np.isfinite(rows[:, self.data_name_to_i[name]])
+                if classes and classes <= set(self.availability_vars):
+                    avail_cols = [
+                        self.data_name_to_i[self.availability_vars[c]]
+                        for c in classes
+                    ]
+                    bad &= (rows[:, avail_cols] != 0).any(axis=1)
+                found[name].extend(i + np.flatnonzero(bad))
+        messages = [
+            f"'{name}' is missing or infinite in {len(bad)} row(s), "
+            f"first in row {bad[0]}"
+            for name, bad in found.items()
+            if bad
+        ]
+        if messages:
+            messages.append(
+                "Correct the data or drop these rows. Mark an alternative "
+                "unavailable only if it was not offered"
+            )
+            raise ValueError("\n".join(messages))
 
     def _check_availability(self):
         """
@@ -367,33 +426,22 @@ class NestedLogitModel(ModelBase):
             [params[self.nest_to_param_i[nest]] for nest in self.nests]
         )
 
-        def write_nestsets(node, nestsets):
-            if node.children:
-                for child in node.children:
-                    nestsets[node.i] |= write_nestsets(child, nestsets)
-                return nestsets[node.i]
-            nestsets[node.i] = {node.name}
-            return nestsets[node.i]
-
-        nestsets = [set() for _ in self.nestspec.nodes]
-        write_nestsets(self.nestspec.root, nestsets)
-
         utilities = [0.0 for _ in range(self.nestspec.num_classes)]
         for i in range(len(self.coefs_l)):
             for data_name, names_raw in self.coefs_l[i][1].items():
-                if data_name is None:
-                    term = params[i]
-                else:
-                    ind = self.data_name_to_i[data_name]
-                    term = params[i] * data_row[ind]
-                class_names = set().union(
-                    *[
-                        nestsets[self.nestspec.name_to_node[n].i]
-                        for n in names_raw
-                    ]
-                )
-                for class_name in class_names:
-                    utilities[self.nestspec.name_to_node[class_name].i] += term
+                for class_name in self._term_classes(names_raw):
+                    value = 1.0
+                    if data_name is not None:
+                        value = data_row[self.data_name_to_i[data_name]]
+                        if class_name in self.availability_vars:
+                            # Drop the value, not the finished utility: NaN
+                            # in a term shared by several classes would
+                            # survive in the derivatives.
+                            av_name = self.availability_vars[class_name]
+                            av_var = data_row[self.data_name_to_i[av_name]]
+                            value = ad.if_else(av_var > 0, value, 0.0)
+                    j = self.nestspec.name_to_node[class_name].i
+                    utilities[j] += params[i] * value
 
         self.nestspec.clear_data()
         for j in range(self.nestspec.num_classes):
@@ -448,7 +496,7 @@ class NestedLogitModel(ModelBase):
         """
         Note: column names of output are given by endog_out_colnames.
         """
-        exog = np.asarray(exog)
+        exog = to_float_array(exog)
         if total_counts is None:
             total_counts = np.broadcast_to(1.0, exog.shape[0])
         total_counts = total_counts.squeeze()
