@@ -1,3 +1,5 @@
+import shutil
+
 import numpy as np
 from sklearn.datasets import make_classification
 from sklearn.linear_model import LogisticRegression
@@ -33,11 +35,14 @@ print(res.summary())
 
 yy = np.zeros((len(y), nc))
 yy[np.arange(len(y)), y] = 1.0
-casadi_function_opts = {
-    "jit": True,
-    "compiler": "shell",
-    "jit_options": {"compiler": "gcc", "flags": ["-O3"]},
-}
+# compiled code is faster, but needs gcc
+casadi_function_opts = {}
+if shutil.which("gcc"):
+    casadi_function_opts = {
+        "jit": True,
+        "compiler": "shell",
+        "jit_options": {"compiler": "gcc", "flags": ["-O3"]},
+    }
 nmodel = nestedlogit.NestedLogitModel(
     nestedlogit.data.SimpleModelData((yy, X)),
     classes={i: f"y{i}" for i in range(nc)},

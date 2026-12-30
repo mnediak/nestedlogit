@@ -1,3 +1,12 @@
 ### How to install
 Run `pip install .` from base directory.
 
+This needs no compiler and no separate Ipopt: the optimizer is the Ipopt that
+comes with CasADi. A compiler is needed only for the optional `"jit"` setting.
+The examples use it if gcc is installed.
+
+### How to run the tests
+Run `pip install ".[test]"` and then `python -m pytest`.
+
+### How to run the examples
+Run `pip install ".[examples]"` and then `python examples/mnlogit.py`.

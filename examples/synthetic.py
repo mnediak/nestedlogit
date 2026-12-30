@@ -1,3 +1,5 @@
+import shutil
+
 import numpy as np
 import pandas as pd
 
@@ -22,11 +24,14 @@ endog = pd.DataFrame(
     columns=all_classes,
 )
 
-casadi_function_opts = {
-    "jit": True,
-    "compiler": "shell",
-    "jit_options": {"compiler": "gcc", "flags": ["-O3"]},
-}
+# compiled code is faster, but needs gcc
+casadi_function_opts = {}
+if shutil.which("gcc"):
+    casadi_function_opts = {
+        "jit": True,
+        "compiler": "shell",
+        "jit_options": {"compiler": "gcc", "flags": ["-O3"]},
+    }
 
 
 def init_model(endog, exog, vary_price_sens=False, include_intercept_a=False):

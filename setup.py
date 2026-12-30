@@ -8,13 +8,16 @@ setup(
     author="lnediak",
     license="EPL",
     packages=["nestedlogit"],
-    python_requires=">=3.7",
-    # TODO: appropriate version numbers
+    python_requires=">=3.9",
+    # the oldest versions that the tests were run with
     install_requires=[
-        "casadi",
-        "cyipopt",
-        "numpy",
-        "pandas",
-        "scipy",
+        "casadi>=3.6.3",
+        "numpy>=1.26",
+        "pandas>=2.0.3",
+        "scipy>=1.11.1",
     ],
+    extras_require={
+        "test": ["pytest", "statsmodels>=0.14"],
+        "examples": ["scikit-learn>=1.3", "statsmodels>=0.14"],
+    },
 )

@@ -1,6 +1,5 @@
 import casadi as ad
 from collections.abc import Mapping
-import cyipopt
 from functools import cached_property
 import numpy as np
 import pandas as pd
@@ -10,6 +9,7 @@ import warnings
 from .data import column_names, to_float_array
 from .util import invert_information, name_hint, random_multinomial
 from .nestspec import NestSpec
+from .optimize import maximize
 from .results import ModelResults
 
 
@@ -252,66 +252,18 @@ class ModelBase:
         """
         lbx is lower bounds on parameters, ubx is upper bounds.
         order_pairs: (i, j) pairs, each requiring params[i] <= params[j].
+        ipopt_options: see https://coin-or.github.io/Ipopt/OPTIONS.html
         """
-        lower = np.array([i for i, _ in order_pairs], dtype=int)
-        upper = np.array([j for _, j in order_pairs], dtype=int)
-        num_pairs = len(order_pairs)
-
-        class LoglikeSpec:
-            def __init__(self, model):
-                self.model = model
-
-            def objective(self, params):
-                return -self.model.loglike(params)
-
-            def gradient(self, params):
-                return -self.model.score(params)
-
-            def constraints(self, params):
-                return params[lower] - params[upper]
-
-            def jacobian(self, params):
-                return np.repeat([1.0, -1.0], num_pairs)
-
-            def jacobianstructure(self):
-                rows = np.tile(np.arange(num_pairs), 2)
-                return (rows, np.concatenate([lower, upper]))
-
-            def hessian(self, params, lagrange, obj_factor):
-                H = -obj_factor * self.model.hessian(
-                    params, sparse_out=True, tril=True
-                )
-                # the constraints are linear, so they add nothing here
-                return H.data
-
-            def hessianstructure(self):
-                Hsp = self.model._loglike_casadi_funcs[3]
-                Hccs = Hsp.get_ccs()
-                Hindptr = np.array(Hccs[0])
-                Hcolindices = np.repeat(
-                    np.arange(len(Hindptr) - 1), Hindptr[1:] - Hindptr[:-1]
-                )
-                Hrowindices = np.array(Hccs[1])
-                return (Hrowindices, Hcolindices)
-
         lbx = self.params_arr(lbx, self.default_lbx)
         ubx = self.params_arr(ubx, self.default_ubx)
-        nlp = cyipopt.Problem(
-            n=self.num_params,
-            m=num_pairs,
-            problem_obj=LoglikeSpec(self),
-            lb=lbx,
-            ub=ubx,
-            cl=np.full(num_pairs, -np.inf),
-            cu=np.zeros(num_pairs),
+        p_opt, converged, convergence_msg = maximize(
+            self,
+            self.params_arr(start_params),
+            lbx,
+            ubx,
+            order_pairs,
+            ipopt_options,
         )
-        for key, value in ipopt_options.items():
-            nlp.add_option(key, value)
-        p_opt, info = nlp.solve(self.params_arr(start_params).copy())
-        p_opt = np.array(p_opt).flatten()
-        # 0 is solved, 1 is solved to Ipopt's looser "acceptable" tolerance
-        converged = info["status"] in (0, 1)
-        convergence_msg = info["status_msg"].decode()
         if not converged:
             warnings.warn(
                 "The optimizer did not converge, so do not use these "
