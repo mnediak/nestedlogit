@@ -16,6 +16,7 @@ class ModelResults:
         at_bound={},
         tied=(),
         fixed=(),
+        bounds=None,
     ):
         """
         undetermined: names of the parameters that the data do not determine.
@@ -24,6 +25,10 @@ class ModelResults:
             All of these have NaN standard errors.
         tied: (inner, outer) pairs of nest parameters that nest order makes
             equal. Their standard errors treat each pair as one parameter.
+        bounds: (lbx, ubx) arrays used in the fit.
+
+        tvalues and pvalues test each parameter against model.null_values: 1
+        for nest parameters, 0 for the others.
         """
         self.model = model
         self.params = params
@@ -34,6 +39,7 @@ class ModelResults:
         self.at_bound = dict(at_bound)
         self.tied = list(tied)
         self.fixed = list(fixed)
+        self.bounds = bounds
 
         self.llf = model.loglike(params)
         self.nobs = model.nobs
@@ -46,10 +52,11 @@ class ModelResults:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
             self.bse = np.sqrt(np.diag(self.cov_params))
-            self.tvalues = self.params / self.bse
+            self.tvalues = (self.params - model.null_values) / self.bse
             self.pvalues = scipy.stats.norm.sf(np.abs(self.tvalues)) * 2
 
         self.null_results = None
+        self.no_nest_results = None
 
     def use_fit_null(self, *args, **kwargs):
         """
@@ -65,6 +72,38 @@ class ModelResults:
         if self.null_is_nested and df > 0:
             self.llr_pvalue = scipy.stats.chi2.sf(self.llr, df)
         self.prsquared = 1 - self.llf / self.llnull
+
+    def use_nest_test(self, ipopt_options={}):
+        """
+        Likelihood-ratio test of ordinary logit (every nest parameter is 1)
+        against this model. Sets no_nest_results, nest_llr, nest_llr_df and
+        nest_llr_pvalue. The p-value is conservative if the nest parameters
+        could not exceed 1 in the fit.
+        """
+        names = list(getattr(self.model, "nest_params", ()))
+        if not names:
+            raise ValueError("The model has no nests to test")
+        lower, upper = [self.model.params_dict(b) for b in self.bounds]
+        for name in names:
+            if not lower[name] <= 1 <= upper[name]:
+                raise ValueError(
+                    f"'{name}' could not be 1 in this fit, so ordinary logit "
+                    "is not a special case of it. Refit with bounds that "
+                    "include 1"
+                )
+        estimated = [n for n in names if n not in self.fixed]
+        df = len([n for n in estimated if n not in self.undetermined])
+        if df == 0:
+            raise ValueError("The data determine no nest parameter to test")
+        restricted = self.model.fit_no_nests(
+            self.params, *self.bounds, ipopt_options
+        )
+        self.no_nest_results = restricted
+        self.nest_llr = max(2 * (self.llf - restricted.llf), 0.0)
+        self.nest_llr_df = df
+        self.nest_llr_pvalue = np.nan
+        if self.converged and restricted.converged:
+            self.nest_llr_pvalue = scipy.stats.chi2.sf(self.nest_llr, df)
 
     def conf_int(self, alpha=0.05):
         q = scipy.stats.norm.ppf(1 - alpha / 2)
@@ -99,6 +138,12 @@ class ModelResults:
             if not self.null_results.converged:
                 null_res_info.append(("LL-Null Converged:", "No"))
             info_list.extend(null_res_info)
+        if self.no_nest_results is not None:
+            pvalue = "%#6.4g" % self.nest_llr_pvalue
+            info_list += [
+                ("LL-No Nests:", "%#8.5g" % self.no_nest_results.llf),
+                ("Nest LLR p-value:", pvalue.replace("nan", "n/a").strip()),
+            ]
         info_df = pd.DataFrame(info_list)
         toret.append(info_df.to_string(header=False, index=False))
         toret.append(toret[1])
@@ -142,6 +187,15 @@ class ModelResults:
                 f"{', '.join(self.undetermined)}.\nDo not use their values. "
                 "The log-likelihood and the other estimates are still valid."
             )
+        if self.model.null_values.any():
+            toret.append(
+                "z and P>|z| test nest parameters against 1 (no nesting), and "
+                "the others against 0."
+            )
+            if self.no_nest_results is None:
+                toret.append(
+                    "Call use_nest_test to compare with ordinary logit."
+                )
         for inner, outer in self.tied:
             toret.append(f"{inner} and {outer} are treated as one parameter.")
         held = [f"{k} (at a bound, {v:g})" for k, v in self.at_bound.items()]

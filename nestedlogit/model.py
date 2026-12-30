@@ -22,6 +22,8 @@ class ModelBase:
         )
         self.default_lbx = np.full(self.num_params, -np.inf)
         self.default_ubx = np.full(self.num_params, np.inf)
+        # the value of each parameter that z and P>|z| test against
+        self.null_values = np.zeros(self.num_params)
         self.casadi_function_opts = casadi_function_opts
         self.data = data
         self.data_names = data.columns
@@ -220,6 +222,7 @@ class ModelBase:
             undetermined=undetermined,
             at_bound=at_bound,
             tied=tied,
+            bounds=(lbx, ubx),
             fixed=[
                 name
                 for name, lb, ub in zip(self.param_names, lbx, ubx)
@@ -388,6 +391,8 @@ class NestedLogitModel(ModelBase):
         self._check_complete(self._attribute_classes())
         self.default_lbx = self._concat_vals(-np.inf, 0.1)
         self.default_ubx = self._concat_vals(np.inf, 1.0)
+        # with a lambda of 1, a nest has no effect
+        self.null_values = self._concat_vals(0.0, 1.0)
 
     def _term_classes(self, class_or_nest_names):
         """All the classes that a coefficient's term applies to."""
@@ -743,6 +748,20 @@ class NestedLogitModel(ModelBase):
         """
         pairs = self.nest_order_pairs() if enforce_nest_order else []
         return super().fit(start_params, lbx, ubx, ipopt_options, pairs)
+
+    def fit_no_nests(self, start_params={}, lbx={}, ubx={}, ipopt_options={}):
+        """Fit with every nest parameter fixed at 1: ordinary logit."""
+        start, lbx, ubx = [
+            self.params_arr(values, default).copy()
+            for values, default in (
+                (start_params, self.default_start_params),
+                (lbx, self.default_lbx),
+                (ubx, self.default_ubx),
+            )
+        ]
+        for values in (start, lbx, ubx):
+            values[len(self.coefs_l) :] = 1.0
+        return super().fit(start, lbx, ubx, ipopt_options)
 
     def _column_ranges(self, names):
         """Dict, each entry is (data_name: (min, max)). NaN if any is NaN."""
