@@ -60,6 +60,85 @@ rest of the output.
   cost has none.
 - `"0"` is a utility of zero, for example for buying nothing.
 
+## Look before you estimate
+
+`model.show()` prints the model without any data: the equations, the nests and what was
+available. `model.check(data)` shows what the model makes of a table, and estimates
+nothing:
+
+```python
+model.check(data)
+```
+
+```text
+210 rows, 210 choices
+
+       chosen  percent  offered
+air        58     27.6      210
+train      63     30.0      210
+bus        30     14.3      210
+car        59     28.1      210
+
+Coefficients
+  a_air    constant (air)
+  b_cost   gc_air (air); gc_train (train); gc_bus (bus); gc_car (car)
+  b_wait   ttme_air (air); ttme_train (train); ttme_bus (bus); ttme_car (car)
+  a_train  constant (train)
+  a_bus    constant (bus)
+
+Columns not used: 'hinc'
+
+No problems found.
+```
+
+Three things to look at:
+
+- **Alternatives.** Is everything there, and are the shares what you expect? `offered` is
+  the number of choices in which the alternative was available.
+- **Coefficients.** Is each one attached to the columns that you meant? `b_cost` should
+  have the cost of all four.
+- **The last lines.** They list mistakes, probable slips in typing, and coefficients that
+  no data of this kind could determine. Here is what happens if every alternative has a
+  constant:
+
+```python
+too_many = nl.ChoiceModel(
+    {**model.utilities, "car": "a_car + b_cost*gc_car + b_wait*ttme_car"},
+    choice="choice",
+)
+too_many.check(data)
+```
+
+```text
+210 rows, 210 choices
+
+       chosen  percent  offered
+air        58     27.6      210
+train      63     30.0      210
+bus        30     14.3      210
+car        59     28.1      210
+
+Coefficients
+  a_air    constant (air)
+  b_cost   gc_air (air); gc_train (train); gc_bus (bus); gc_car (car)
+  b_wait   ttme_air (air); ttme_train (train); ttme_bus (bus); ttme_car (car)
+  a_train  constant (train)
+  a_bus    constant (bus)
+  a_car    constant (car)
+
+Columns not used: 'hinc'
+
+Look at these before estimating:
+  - No data of this kind can determine ['a_air', 'a_train', 'a_bus', 'a_car'].
+    Common causes: a constant for every alternative, a variable that is the
+    same for all alternatives, a repeated variable, or a nest with one
+    alternative
+```
+
+Only the differences between the four constants matter, so one of them has to go. A
+clean check does not promise a good estimate: a variable can still predict the choices
+perfectly, or matter too little to measure.
+
 ## Income and other facts about the person
 
 Income is the same whatever a person chooses, so it can only matter through differences
@@ -119,6 +198,8 @@ Name the column that is 1 where the alternative was available and 0 where it was
 `availability={"car": "avail_car"}`. Alternatives that you leave out were always available.
 
 ## If something goes wrong
+
+Run `model.check(data)` first. It explains most problems before you estimate.
 
 - **"has two coefficients in one product"**: probably a misspelt column. The message
   suggests one.

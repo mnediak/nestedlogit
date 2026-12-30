@@ -1,15 +1,24 @@
 """Models with utilities written as equations."""
 from collections import Counter
 from collections.abc import Mapping
+from copy import copy
+import textwrap
 import warnings
 
+import numpy as np
 import pandas as pd
 
 from . import formula
-from .data import AbstractModelData, column_name, column_names, to_dataframe
+from .data import (
+    AbstractModelData,
+    SimpleModelData,
+    column_name,
+    column_names,
+    to_dataframe,
+)
 from .model import NestedLogitModel
 from .nestspec import NestSpec
-from .util import name_hint, nearly_same
+from .util import invert_information, name_hint, nearly_same
 
 
 class WrittenModel(NestedLogitModel):
@@ -65,6 +74,8 @@ class ChoiceModel:
             nests={"public": ["train", "bus"]},
             choice="mode",
         )
+        model.show()  # the model
+        model.check(data)  # the data, and how the model uses them
         result = model.fit(data)
 
     A name that is a column of the data is data. Any other name is a
@@ -287,6 +298,179 @@ class ChoiceModel:
             and (df[f"avail_{name}"] == 0).any()
         ]
         return doubts
+
+    def __repr__(self):
+        return self._description()
+
+    def show(self):
+        """Prints the utilities, the nests and the availability."""
+        print(self._description())
+
+    def _description(self):
+        lines = ["Utilities"]
+        width = max(len(name) for name in self.utilities)
+        for name, equation in self.utilities.items():
+            line = f"  {name:<{width}}  {' '.join(equation.split())}"
+            if name in self.nests:
+                members = ", ".join(self._members(name))
+                line += f"  (added to each of: {members})"
+            lines.append(line)
+
+        lines += ["", "Nests"]
+        shared = {n: p for p, nests in self.nest_params.items() for n in nests}
+        inside = {m for members in self.nests.values() for m in members}
+
+        def tree(name, depth):
+            line = "  " * depth + name
+            if name in self.nests:
+                line += f"  (lambda: {shared.get(name, name)})"
+            lines.append(line)
+            for member in self.nests.get(name, []):
+                tree(member, depth + 1)
+
+        if self.nests:
+            for name in dict.fromkeys([*self.nests, *self.alternatives]):
+                if name not in inside:
+                    tree(name, 1)
+        else:
+            lines.append("  none")
+
+        lines += ["", "Choice"]
+        if isinstance(self.choice, dict):
+            lines += [f"  {a}: column '{c}'" for a, c in self.choice.items()]
+        else:
+            lines.append(f"  the name in column '{self.choice}'")
+        lines += ["", "Availability"]
+        lines += [
+            f"  {a}: where column '{c}' is 1"
+            for a, c in self.availability.items()
+        ]
+        if len(self.availability) < len(self.alternatives):
+            others = "the others: " if self.availability else ""
+            lines.append(f"  {others}always")
+        return "\n".join(lines)
+
+    def check(self, data):
+        """
+        Prints how the model would use these data, and what to correct before
+        estimating. Nothing is estimated. Mistakes are printed, not raised.
+        """
+        try:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                df = self._table(data)
+                model = self.build(df)
+        except ValueError as error:
+            print("Correct this, then run check again:")
+            print(self._bullets(str(error).split("\n")))
+            return
+        doubts = [str(w.message) for w in caught] + self._doubts(model, df)
+        unknown = self._undetermined(model, df)
+        if unknown:
+            doubts.append(
+                f"No data of this kind can determine {unknown}. Common "
+                "causes: a constant for every alternative, a variable that is "
+                "the same for all alternatives, a repeated variable, or a "
+                "nest with one alternative"
+            )
+        print(self._data_text(model, df))
+        if doubts:
+            print("\nLook at these before estimating:")
+            print(self._bullets(doubts))
+        else:
+            print("\nNo problems found.")
+
+    @staticmethod
+    def _bullets(messages):
+        return "\n".join(
+            textwrap.fill(
+                message, 78, initial_indent="  - ", subsequent_indent="    "
+            )
+            for message in messages
+        )
+
+    def _data_text(self, model, df):
+        counts = model.data.data[model.endog_names]
+        total = counts.sum(axis=1)
+        rows = []
+        for name, column in model.classes.items():
+            offered = total
+            if name in self.availability:
+                there = df[column_name(self.availability[name])]
+                offered = total[there.to_numpy(dtype=float) > 0]
+            rows.append((counts[column].sum(), offered.sum()))
+        table = pd.DataFrame(
+            rows, index=list(model.classes), columns=["chosen", "offered"]
+        )
+        # counts can be fractions, if they are weights
+        whole = (table == table.round()).all(axis=None)
+        table = table.astype("int64") if whole else table.round(2)
+        percent = 100 * table["chosen"] / total.sum()
+        table.insert(1, "percent", percent.round(1))
+        size = f"{total.sum():.2f}".rstrip("0").rstrip(".")
+        lines = [f"{len(df)} rows, {size} choices", "", table.to_string()]
+
+        def item(name, text):
+            return textwrap.fill(
+                f"  {name:<{width}}  {text}",
+                78,
+                subsequent_indent=" " * (width + 4),
+                break_long_words=False,
+            )
+
+        width = max(len(name) for name in model.param_names)
+        lines += ["", "Coefficients"]
+        for coef, spec in model.coefs.items():
+            parts = [
+                f"{'constant' if text is None else text} "
+                f"({', '.join(names)})"
+                for text, names in spec.items()
+            ]
+            lines.append(item(coef, "; ".join(parts)))
+        if self.nests:
+            lines += ["", "Nest parameters"]
+            for param, nests in model.nest_params.items():
+                lines.append(item(param, f"lambda of {', '.join(nests)}"))
+        used = model.data.data.columns
+        choice = self._choice_columns()
+        roles = list(choice.values() if isinstance(choice, dict) else [choice])
+        for text in model.expressions:
+            roles += formula.names(formula.parse(text))
+        unused = [c for c in df.columns if c not in used and c not in roles]
+        if unused:
+            names = model._columns_text(unused)
+            text = f"Columns not used: {names}"
+            lines += ["", textwrap.fill(text, 78, subsequent_indent="  ")]
+        return "\n".join(lines)
+
+    def _undetermined(self, model, df):
+        """
+        Coefficients that people's choices could not determine, whatever they
+        chose. Found from the information that the choices would give on
+        average if some made-up coefficients were true.
+        model: from build(df).
+        """
+        rng = np.random.default_rng(0)
+        num_coefs = len(model.coefs)
+        num_nests = model.num_params - num_coefs
+        free = np.full(model.num_params, True)
+        params = np.repeat([0.0, 0.8], [num_coefs, num_nests])
+        _, scale, shift = model._centered_information(params, free)
+        # so that each term changes the utilities by about 1
+        size = np.sqrt(model.num_choices / np.where(scale > 0, scale, np.inf))
+        counts = model.data.data[model.endog_names].sum(axis=1).to_numpy()
+        q = rng.uniform(0.3, 1, model.num_params) * size
+        q *= rng.choice([-1, 1], model.num_params)
+        q[num_coefs:] = rng.uniform(0.6, 0.9, num_nests)
+        table = model.data.data.astype(float)
+        table[model.endog_names] = model.predict(
+            shift @ q, df, total_counts=counts
+        )[model.endog_names]
+        expected = copy(model)
+        expected.data = SimpleModelData(table)
+        info, scale, shift = expected._centered_information(shift @ q, free)
+        known = invert_information(info, scale, shift)[1]
+        return [n for n, k in zip(model.param_names, known) if not k]
 
     def fit(self, data, **options):
         """

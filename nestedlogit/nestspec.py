@@ -232,4 +232,7 @@ class NestSpec:
         while node.parent:
             node = node.parent
             toret += (node.nest_mod - 1) * node.utility
+        # Only an unavailable class can exceed 0. Its exp could be infinite,
+        # and 0 times that is NaN. A row with nothing available stays NaN.
+        toret = ad.if_else(toret > 1, 1, toret)
         return self.nodes[i].is_valid * ad.exp(toret)
