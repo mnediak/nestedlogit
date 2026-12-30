@@ -52,7 +52,7 @@ def random_multinomial(bitgen, n, p, size):
     return out
 
 
-def invert_information(info, scale):
+def invert_information(info, scale, shift=None, groups=None):
     """
     Returns (inverse, determined, rank). determined says for each parameter
     whether the data determine it. Rows and columns of others are NaN. rank
@@ -60,7 +60,16 @@ def invert_information(info, scale):
 
     scale: roughly the largest possible diagonal of info. Comparing with it
     makes the answer independent of the units of the data.
+    shift: info is for q, where params = shift @ q. The answers are for params.
+    groups: matrix with a 1 where a parameter (row) is part of a group
+        (column) that moves as one. A row of zeros means a constant.
     """
+    if shift is None:
+        shift = np.eye(len(info))
+    if groups is None:
+        groups = np.eye(len(info))
+    info = groups.T @ info @ groups
+    scale = groups.T @ scale
     diag = np.abs(np.diag(info))
     steep = diag > 1e-8 * scale
     root = np.sqrt(diag[steep])
@@ -68,13 +77,18 @@ def invert_information(info, scale):
         info[np.ix_(steep, steep)] / np.outer(root, root)
     )
     flat = np.abs(vals) < 1e-9
-    # parameters that can move along a flat direction
-    moves = (np.abs(vecs[:, flat]) > 1e-5).any(axis=1)
-    inverse = (vecs[:, ~flat] / vals[~flat]) @ vecs[:, ~flat].T
-    inverse /= np.outer(root, root)
+    directions = np.zeros((len(info), len(vals)))
+    directions[steep] = vecs / root[:, None]
+    basis = shift @ groups
+    known = basis @ directions[:, ~flat]
+    inverse = (known / vals[~flat]) @ known.T
 
-    determined = steep.copy()
-    determined[steep] = ~moves
-    full = np.full(info.shape, np.nan)
-    full[np.ix_(determined, determined)] = inverse[np.ix_(~moves, ~moves)]
-    return full, determined, int((~flat).sum())
+    # parameters that can move along a direction the data say nothing about
+    size = np.sqrt(np.maximum(diag, 1e-8 * scale))
+    size[size == 0] = 1.0
+    unknown = np.hstack([directions[:, flat], np.diag(1 / size)[:, ~steep]])
+    moves = np.abs(basis @ unknown) * (groups @ size)[:, None] > 1e-5
+    determined = ~moves.any(axis=1)
+    inverse[~determined] = np.nan
+    inverse[:, ~determined] = np.nan
+    return inverse, determined, int((~flat).sum())

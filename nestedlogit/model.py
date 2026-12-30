@@ -125,9 +125,10 @@ class ModelBase:
             H.sparsity(),
         )
 
-    def _eval_casadi_function_on_data(self, f, params, out=None):
+    def _eval_casadi_function_on_data(self, f, params, out=None, center=0.0):
         """
         Assumption: f output is column vector or scalar
+        center: subtracted from every data row
         """
         params = self._full_params_arr(params)
         if out is None:
@@ -138,7 +139,7 @@ class ModelBase:
         out = np.atleast_1d(out.squeeze())
         for i in range(0, self.nobs, self.data.max_rows):
             nrows = min(self.data.max_rows, self.nobs - i)
-            data_rows = self.data.get_data(i, i + nrows)
+            data_rows = self.data.get_data(i, i + nrows) - center
             # weird casadi calling convention
             out[...] += np.sum(f(params, data_rows.T).toarray(), axis=1)
         return out.reshape(outshape)
@@ -154,27 +155,35 @@ class ModelBase:
     def information(self, params, sparse_out=False, tril=False):
         return -self.hessian(params, sparse_out, tril)
 
-    def hessian(self, params, sparse_out=False, tril=False):
+    def hessian(self, params, sparse_out=False, tril=False, center=0.0):
         f, g, Hnz, Hsp = self._loglike_casadi_funcs
-        Hdata = self._eval_casadi_function_on_data(Hnz, params)
+        Hdata = self._eval_casadi_function_on_data(
+            Hnz, params, center=center
+        )
         indptr, indices = Hsp.get_ccs()
         res = scipy.sparse.csc_matrix((Hdata.flatten(), indices, indptr))
         if not tril:
             res += res.T - scipy.sparse.diags(res.diagonal(), format="csc")
         return res if sparse_out else res.toarray()
 
-    def _information_scale(self):
-        """Per parameter, roughly its largest possible information."""
-        return np.full(self.num_params, float(self.num_choices))
+    def _centered_information(self, params, free):
+        """
+        Returns (info, scale, shift): the information about q, where
+        params = shift @ q, and for each q roughly its largest possible
+        information. A subclass can choose q to improve the accuracy, but q
+        may differ from params only where free is True.
+        """
+        scale = np.full(self.num_params, float(self.num_choices))
+        return self.information(params), scale, np.eye(self.num_params)
 
-    def _held_at_bounds(self, params, info, lbx, ubx):
+    def _held_at_bounds(self, params, info, scale, lbx, ubx):
         """
         For each parameter, the bound it has reached, or its value if fixed;
         NaN if it is free. Distance is measured in standard errors, so units
         do not matter.
         """
         steep = np.abs(np.diag(info))
-        known = steep > 1e-8 * self._information_scale()
+        known = steep > 1e-8 * scale
         root = np.sqrt(np.where(known, steep, 1.0))
         held = np.where(lbx == ubx, lbx, np.nan)
         for sign, bound in ((-1, lbx), (1, ubx)):
@@ -189,31 +198,31 @@ class ModelBase:
         Parameters held at a bound are treated as constants, and each (i, j)
         in tied as a single parameter.
         """
-        info = self.information(params)
-        held = self._held_at_bounds(params, info, lbx, ubx)
+        moves = lbx < ubx
+        info, scale, shift = self._centered_information(params, moves)
+        # A bound or nest order that stops a parameter doesn't lower the count:
+        # the data chose to stop there.
+        num_estimated = invert_information(
+            info[np.ix_(moves, moves)], scale[moves]
+        )[2]
+        held = self._held_at_bounds(params, info, scale, lbx, ubx)
         group = np.arange(self.num_params)
         for i, j in tied:
             group[group == group[i]] = group[j]
         for k in np.unique(group[~np.isnan(held)]):
             held[group == k] = np.nanmax(held[group == k])
-        free = np.unique(group[np.isnan(held)])
+        moving = np.isnan(held)
+        if (moving != moves).any():
+            info, scale, shift = self._centered_information(params, moving)
+        free = np.unique(group[moving])
         # z[i, k] is 1 if parameter i moves with the kth free parameter
         z = (group[:, None] == free).astype(float)
-        scale = self._information_scale()
-        cov_free, determined, _ = invert_information(
-            z.T @ info @ z, z.T @ scale
-        )
-        # A bound or nest order that stops a parameter doesn't lower the count:
-        # the data chose to stop there.
-        moves = lbx < ubx
-        num_estimated = invert_information(
-            info[np.ix_(moves, moves)], scale[moves]
-        )[2]
-        cov_params = np.full(info.shape, np.nan)
-        moving = np.flatnonzero(np.isnan(held))
-        k = np.searchsorted(free, group[moving])
-        cov_params[np.ix_(moving, moving)] = cov_free[np.ix_(k, k)]
-        undetermined = [self.param_names[i] for i in moving[~determined[k]]]
+        cov_params, determined, _ = invert_information(info, scale, shift, z)
+        cov_params[~moving] = np.nan
+        cov_params[:, ~moving] = np.nan
+        undetermined = [
+            self.param_names[i] for i in np.flatnonzero(moving & ~determined)
+        ]
 
         at_bound = {
             name: float(value)
@@ -378,7 +387,7 @@ class NestedLogitModel(ModelBase):
         super().__init__(data, default_params_dict, casadi_function_opts)
 
         self._check_columns()
-        self._check_complete({name: () for name in self.endog_names})
+        self._check_complete({name: set() for name in self.endog_names})
         self._check_counts()
         self._check_availability()
         self._check_complete(self._attribute_classes())
@@ -512,6 +521,14 @@ class NestedLogitModel(ModelBase):
                     )
         return classes
 
+    def _rows_used(self, rows, classes):
+        """Whether any of these classes is available. Empty means always."""
+        if not classes or not classes <= set(self.availability_vars):
+            return np.ones(len(rows), dtype=bool)
+        flags = [self.availability_vars[c] for c in classes]
+        cols = [self.data_name_to_i[flag] for flag in flags]
+        return (rows[:, cols] != 0).any(axis=1)
+
     def _check_complete(self, columns):
         """
         columns: dict, each entry is (data_name: classes).
@@ -525,12 +542,7 @@ class NestedLogitModel(ModelBase):
             rows = self.data.get_data(i, stop)
             for name, classes in columns.items():
                 bad = ~np.isfinite(rows[:, self.data_name_to_i[name]])
-                if classes and classes <= set(self.availability_vars):
-                    avail_cols = [
-                        self.data_name_to_i[self.availability_vars[c]]
-                        for c in classes
-                    ]
-                    bad &= (rows[:, avail_cols] != 0).any(axis=1)
+                bad &= self._rows_used(rows, classes)
                 found[name].extend(i + np.flatnonzero(bad))
         messages = [
             f"'{name}' is missing or infinite in {len(bad)} row(s), "
@@ -646,25 +658,88 @@ class NestedLogitModel(ModelBase):
             total += self.data.get_data(i, stop)[:, cols].sum()
         return total
 
-    def _information_scale(self):
+    def _column_moments(self, names):
         """
-        Choices times the mean square of the coefficient's variables; for nest
-        parameters, just the number of choices.
+        Mean of each column, and mean square around it, over the rows where
+        it is used. Elsewhere it may hold anything.
         """
-        names = list(self._attribute_classes())
+        classes = self._attribute_classes()
         cols = [self.data_name_to_i[name] for name in names]
-        squares = np.zeros(len(names))
-        for i in range(0, self.nobs, self.data.max_rows):
-            stop = min(i + self.data.max_rows, self.nobs)
-            rows = self.data.get_data(i, stop)[:, cols]
-            # a value can be missing where the alternative is unavailable
-            squares += np.nansum(rows**2, axis=0)
-        mean_square = {None: 1.0, **dict(zip(names, squares / self.nobs))}
-        per_choice = [
-            sum(mean_square[name] for name in spec) for _, spec in self.coefs_l
+        moments = []
+        mean = np.zeros(len(names))
+        for power in (1, 2):
+            total = np.zeros(len(names))
+            nrows = np.zeros(len(names))
+            for i in range(0, self.nobs, self.data.max_rows):
+                stop = min(i + self.data.max_rows, self.nobs)
+                rows = self.data.get_data(i, stop)
+                used = np.column_stack(
+                    [self._rows_used(rows, classes[name]) for name in names]
+                )
+                values = np.where(used, rows[:, cols], mean) - mean
+                total += (values**power).sum(axis=0)
+                nrows += used.sum(axis=0)
+            moments.append(total / np.maximum(nrows, 1))
+            mean = moments[0]
+        return moments
+
+    def _centered_information(self, params, free):
+        """
+        Each variable is measured from its mean, if the constants among the
+        free parameters can make up for that. Otherwise a variable that is
+        large compared with its variation looks like a constant.
+        """
+        shift = np.eye(self.num_params)
+        center = np.zeros(self.data.shape[1])
+        square = {None: 1.0}
+        names = list(self._attribute_classes())
+        if names:
+            means, squares = self._column_moments(names)
+            square.update(zip(names, squares + means**2))
+            offered = self._offered_classes()
+
+            def pattern(class_or_nest_names):
+                classes = self._term_classes(class_or_nest_names)
+                return np.array([float(c in classes) for c in offered])
+
+            constants = [
+                i
+                for i, (_, spec) in enumerate(self.coefs_l)
+                if free[i] and list(spec) == [None]
+            ]
+            # adding the same constant to every class changes nothing
+            columns = np.column_stack(
+                [pattern(self.coefs_l[i][1][None]) for i in constants]
+                + [np.ones(len(offered))]
+            )
+            reserved = {*self.endog_names, *self.availability_vars.values()}
+            for name, mean, variance in zip(names, means, squares):
+                users = [
+                    (k, pattern(spec[name]))
+                    for k, (_, spec) in enumerate(self.coefs_l)
+                    if name in spec
+                ]
+                wanted = np.column_stack([p for _, p in users])
+                weights = np.linalg.lstsq(columns, wanted, rcond=None)[0]
+                # rounding errors would look like a link with every constant
+                weights[np.abs(weights) < 1e-9] = 0.0
+                if name in reserved or not np.allclose(
+                    columns @ weights, wanted
+                ):
+                    continue
+                center[self.data_name_to_i[name]] = mean
+                # rounding makes a column with one value look variable
+                square[name] = max(variance, 1e-20 * mean**2)
+                for (k, _), weight in zip(users, weights.T):
+                    shift[constants, k] -= mean * weight[:-1]
+        scale = [
+            sum(square[name] for name in spec) for _, spec in self.coefs_l
         ]
-        per_choice += [1.0] * len(self.nest_params)
-        return self.num_choices * np.array(per_choice)
+        scale += [1.0] * len(self.nest_params)
+        # shift changes constants only, so its inverse is 2 - shift
+        q = (2 * np.eye(self.num_params) - shift) @ params
+        info = -self.hessian(q, center=center)
+        return info, self.num_choices * np.array(scale), shift
 
     def _concat_vals(self, a, b):
         av = np.full(len(self.coefs_l), a)
