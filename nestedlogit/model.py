@@ -271,12 +271,10 @@ class NestedLogitModel(ModelBase):
         self.availability_vars = dict(availability_vars)
         self.coefs = dict(coefficients)
         self.nest_params = dict(nest_params)
+        # in the order of nests, so that param_names is the same in every run
+        named = set().union(*self.nest_params.values())
         self.nest_params = {
-            **{
-                n: [n]
-                for n in set(self.nests)
-                - set().union(*self.nest_params.values())
-            },
+            **{n: [n] for n in self.nests if n not in named},
             **self.nest_params,
         }
 
