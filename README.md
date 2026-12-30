@@ -8,5 +8,8 @@ The examples use it if gcc is installed.
 ### How to run the tests
 Run `pip install ".[test]"` and then `python -m pytest`.
 
+GitHub runs them on Windows, macOS and Linux after every push. The results are on
+the Actions page of the repository.
+
 ### How to run the examples
 Run `pip install ".[examples]"` and then `python examples/mnlogit.py`.
