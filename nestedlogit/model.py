@@ -13,6 +13,10 @@ from .optimize import maximize
 from .results import ModelResults
 
 
+# rows that CasADi evaluates in one call; more are hardly faster
+ROWS_PER_CALL = 32
+
+
 class ModelBase:
     def __init__(self, data, default_params_dict, casadi_function_opts):
         self.param_names = list(default_params_dict)
@@ -43,7 +47,12 @@ class ModelBase:
 
     def __getstate__(self):
         """For pickle: all but the CasADi objects, which are made again."""
-        made_again = ("_loglike_casadi_funcs", "_probs_casadi", "nestspec")
+        made_again = (
+            "_loglike_casadi_funcs",
+            "_row_buffers",
+            "_probs_casadi",
+            "nestspec",
+        )
         return {k: v for k, v in vars(self).items() if k not in made_again}
 
     def params_arr(self, params, default_params=None):
@@ -133,12 +142,44 @@ class ModelBase:
             H.sparsity(),
         )
 
+    @cached_property
+    def _row_buffers(self):
+        """Filled by _row_buffer."""
+        return {}
+
+    def _row_buffer(self, f, nrows):
+        """
+        Returns (buffer, run), to evaluate f for nrows rows. CasADi reads and
+        writes the arrays given to buffer when run() is called, without
+        copying them.
+        """
+        key = f.name(), nrows
+        if key not in self._row_buffers:
+            # [0]: the parameters are the same for every row
+            func = f.map(f"{f.name()}_{nrows}", "serial", nrows, [0], [])
+            self._row_buffers[key] = func.buffer()
+        return self._row_buffers[key]
+
+    def _sum_over_rows(self, f, params, rows):
+        """params and rows must be float64 and in C order."""
+        values = np.empty((len(rows), f.numel_out(0)))
+        for start in range(0, len(rows), ROWS_PER_CALL):
+            part = slice(start, start + ROWS_PER_CALL)
+            buffer, run = self._row_buffer(f, len(rows[part]))
+            buffer.set_arg(0, memoryview(params))
+            buffer.set_arg(1, memoryview(rows[part]))
+            buffer.set_res(0, memoryview(values[part]))
+            run()
+        # NumPy adds in pairs, which is more accurate, only along the last
+        # axis of an array in C order
+        return values.T.copy().sum(axis=1)
+
     def _eval_casadi_function_on_data(self, f, params, out=None, center=0.0):
         """
         Assumption: f output is column vector or scalar
         center: subtracted from every data row
         """
-        params = self._full_params_arr(params)
+        params = np.array(self._full_params_arr(params), dtype=np.float64)
         if out is None:
             out = np.zeros(f.size_out(0)).squeeze()
         else:
@@ -147,9 +188,10 @@ class ModelBase:
         out = np.atleast_1d(out.squeeze())
         for i in range(0, self.nobs, self.data.max_rows):
             nrows = min(self.data.max_rows, self.nobs - i)
-            data_rows = self.data.get_data(i, i + nrows) - center
-            # weird casadi calling convention
-            out[...] += np.sum(f(params, data_rows.T).toarray(), axis=1)
+            data_rows = np.ascontiguousarray(
+                self.data.get_data(i, i + nrows) - center, dtype=np.float64
+            )
+            out[...] += self._sum_over_rows(f, params, data_rows)
         return out.reshape(outshape)
 
     def loglike(self, params):
