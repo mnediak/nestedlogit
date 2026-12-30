@@ -274,17 +274,39 @@ class ModelBase:
             num_estimated=num_estimated,
         )
 
+    def _check_fit_values(self, start_params, lbx, ubx):
+        """
+        Raises ValueError if a start value or a bound is blank (NaN).
+        """
+        messages = [
+            f"The {kind} of '{name}' is blank"
+            for kind, values in (
+                ("start value", start_params),
+                ("lower bound", lbx),
+                ("upper bound", ubx),
+            )
+            for name, value in zip(self.param_names, values)
+            if np.isnan(value)
+        ]
+        if messages:
+            messages.append(
+                "Give a number, or leave the parameter out to use its default"
+            )
+            raise ValueError("\n".join(messages))
+
     def fit(self, start_params, lbx, ubx, ipopt_options={}, order_pairs=()):
         """
         lbx is lower bounds on parameters, ubx is upper bounds.
         order_pairs: (i, j) pairs, each requiring params[i] <= params[j].
         ipopt_options: see https://coin-or.github.io/Ipopt/OPTIONS.html
         """
+        start_params = self.params_arr(start_params)
         lbx = self.params_arr(lbx, self.default_lbx)
         ubx = self.params_arr(ubx, self.default_ubx)
+        self._check_fit_values(start_params, lbx, ubx)
         p_opt, converged, convergence_msg = maximize(
             self,
-            self.params_arr(start_params),
+            start_params,
             lbx,
             ubx,
             order_pairs,
