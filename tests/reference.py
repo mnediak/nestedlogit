@@ -86,3 +86,14 @@ def travel_utilities(df, p=TRAVEL_PARAMS):
         + p["ttme"] * df["ttme_" + m].to_numpy()
         for m in MODES
     }
+
+
+def travel_long():
+    """The same data with a row for each traveller and mode."""
+    import statsmodels.api as sm
+
+    long = sm.datasets.modechoice.load_pandas().data
+    names = dict(enumerate(MODES, start=1))
+    return long[["individual", "choice", "gc", "ttme", "hinc"]].assign(
+        mode=long["mode"].map(names)
+    )

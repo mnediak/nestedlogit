@@ -12,6 +12,9 @@ GitHub runs them on Windows, macOS and Linux after every push. The results are o
 the Actions page of the repository.
 
 ### How to use it
+[Preparing the data](docs/preparing-data.md) shows which tables work, and how to
+convert the others.
+
 [Reading the results](docs/reading-results.md) explains the output, and how to
 export it and predict with it.
 

@@ -6,7 +6,14 @@ import pandas as pd
 import scipy
 import warnings
 
-from .data import column_name, column_names, to_float_array
+from .data import (
+    SimpleModelData,
+    as_model_data,
+    column_name,
+    column_names,
+    label_text,
+    to_float_array,
+)
 from .util import invert_information, name_hint, random_multinomial
 from .nestspec import NestSpec
 from .optimize import maximize
@@ -412,8 +419,12 @@ class NestedLogitModel(ModelBase):
         coefficients={},
         nest_params={},
         casadi_function_opts={},  # TODO: SET DECENT DEFAULT
+        choice=None,
     ):
         """
+        - data: a DataFrame, or anything that data.SimpleModelData takes, with
+            one row for each choice or group of equal choices. For data that
+            repeat the same rows many times, data.IndexedModelData.
         - classes: dict, each entry is (class_name: endog_name).
           - If this is a list or tuple, uses {n: n for n in classes}.
         - nests: dict, each entry is (nest_name: class_or_nest_names).
@@ -431,6 +442,10 @@ class NestedLogitModel(ModelBase):
             nest is not found among nest_params.values(), it will
             automatically get a nest_param with the same name as itself. Thus,
             using nest_params={} generates an independent param for each nest.
+        - choice: name of a column with the name of the chosen class in each
+            row. classes must then be a list. If this is None, each class has
+            its own column, with 1 where it was chosen and 0 elsewhere, or the
+            number of times it was chosen.
 
         Column names in the data are text. Names given here are converted in
         the same way: 0 to "0", and ("gc", "air") to "gc_air".
@@ -438,6 +453,12 @@ class NestedLogitModel(ModelBase):
         Note that dicts are ordered (since we're in Python 3.7+)
         """
         # TODO: FORMULAS INSTEAD OF JUST NAMES
+        data = as_model_data(data)
+        if choice is not None and not isinstance(classes, (list, tuple)):
+            raise ValueError(
+                "With choice, classes must be a list of the names in that "
+                "column"
+            )
         if isinstance(classes, (list, tuple)):
             if len(set(classes)) < len(classes):
                 raise ValueError(f"classes has a repeated name: {classes}")
@@ -479,7 +500,9 @@ class NestedLogitModel(ModelBase):
             **{coef_name: 0 for coef_name, _ in self.coefs_l},
             **{nparam_name: 1 for nparam_name in self.nest_params},
         }
-        self._check_columns(list(data.columns))
+        if choice is not None:
+            data = self._split_choice(data, column_name(choice))
+        self._check_columns(data)
         # other columns may be anything, such as text
         data = data.subdata([*self.endog_names, *self.exog_names])
         super().__init__(data, default_params_dict, casadi_function_opts)
@@ -569,11 +592,102 @@ class NestedLogitModel(ModelBase):
         if messages:
             raise ValueError("\n".join(messages))
 
-    def _check_columns(self, columns):
+    def _split_choice(self, data, choice):
+        """
+        Returns data with a 0/1 column for each class in place of the column
+        choice, which has the names of the chosen classes.
+        """
+        if not isinstance(data, SimpleModelData):
+            raise ValueError(
+                "choice needs an ordinary table. In IndexedModelData, use a "
+                "0/1 column for each alternative"
+            )
+        df = data.data
+        if choice not in df.columns:
+            raise ValueError(
+                f"No column for choice: {name_hint(choice, df.columns)}\n"
+                f"The columns are {self._columns_text(df.columns)}"
+            )
+        if choice in self.exog_names:
+            raise ValueError(
+                f"'{choice}' has the choices, so it can't also be used as an "
+                "attribute or for availability"
+            )
+        clash = [n for n in self.endog_names if n in self.exog_names]
+        if clash:
+            raise ValueError(
+                f"{clash} are names of alternatives and also of columns that "
+                "the model uses. Rename the columns"
+            )
+        blank = np.flatnonzero(df[choice].isna())
+        if len(blank):
+            raise ValueError(
+                f"'{choice}' is blank in {len(blank)} row(s), first in row "
+                f"{blank[0]}. Fill it in or drop these rows"
+            )
+        labels = np.array([label_text(v) for v in df[choice]], dtype=object)
+        self._check_labels(choice, labels)
+        chosen = pd.DataFrame(
+            {n: (labels == n).astype(float) for n in self.endog_names},
+            index=df.index,
+        )
+        others = [n for n in df.columns if n not in [choice, *chosen]]
+        return SimpleModelData(
+            pd.concat([chosen, df[others]], axis=1), data.max_rows
+        )
+
+    def _check_labels(self, choice, labels):
+        """
+        Raises ValueError if a choice is not a class. Warns if the rows look
+        like alternatives instead of choices.
+        """
+        convert = (
+            "If the data have a row for each person and alternative, convert "
+            "them with nestedlogit.long_to_wide first"
+        )
+        bad = np.flatnonzero(~np.isin(labels, self.endog_names))
+        if len(bad):
+            unknown = list(dict.fromkeys(labels[bad]))
+            hints = [name_hint(n, self.endog_names) for n in unknown[:5]]
+            more = f" and {len(unknown) - 5} more" if len(unknown) > 5 else ""
+            end = f"\n{convert}" if set(unknown) <= {"0", "1"} else ""
+            raise ValueError(
+                f"'{choice}' has values that are not alternatives: "
+                f"{', '.join(hints)}{more}, in {len(bad)} row(s), first in "
+                f"row {bad[0]}. The alternatives are {self.endog_names}{end}"
+            )
+        # a few such groups can occur by chance
+        size = len(self.endog_names)
+        if size > 1 and len(labels) >= 20 * size and not len(labels) % size:
+            groups = np.sort(labels.reshape(-1, size), axis=1)
+            if (groups == sorted(self.endog_names)).all():
+                warnings.warn(
+                    f"'{choice}' has every alternative once in each {size} "
+                    f"rows, so it may not be the choice. {convert}"
+                )
+
+    def _choice_hint(self, data):
+        """Advice if the classes are values in a column, not columns."""
+        if not isinstance(data, SimpleModelData):
+            return None
+        for name, values in data.data.items():
+            labels = {label_text(v) for v in values.dropna().unique()}
+            if len(labels) > 1 and labels <= set(self.endog_names):
+                return (
+                    f"The column '{name}' has the names of alternatives. If "
+                    "each row is one choice, add choice="
+                    f'"{name}". If each person has a row for every '
+                    "alternative, convert the data with "
+                    "nestedlogit.long_to_wide first"
+                )
+        return None
+
+    def _check_columns(self, data):
         """
         Raises ValueError if the data lack a column that the model needs, or
         if two classes take their counts from the same column.
         """
+        columns = list(data.columns)
         uses = [
             (f"the choices of '{cls}'", name)
             for cls, name in self.classes.items()
@@ -594,6 +708,11 @@ class NestedLogitModel(ModelBase):
             if name not in columns
         ]
         if missing:
+            if not set(self.endog_names) & set(columns):
+                hint = self._choice_hint(data)
+                if hint:
+                    # instead of a line for each class
+                    missing[: len(self.classes)] = [hint]
             raise ValueError(
                 "\n".join(missing)
                 + f"\nThe columns are {self._columns_text(columns)}"

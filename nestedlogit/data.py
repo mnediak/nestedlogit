@@ -3,6 +3,8 @@ from collections import Counter
 import numpy as np
 import pandas as pd
 
+from .util import name_hint
+
 
 def column_name(name):
     """A column name as a string, joining the levels of a MultiIndex."""
@@ -75,6 +77,147 @@ def to_float_array(data):
         if not messages:
             raise
         raise ValueError("\n".join(messages)) from None
+
+
+def label_text(value):
+    """An alternative's name in the data as text: 1 and 1.0 are both "1"."""
+    if isinstance(value, (float, np.floating)) and float(value).is_integer():
+        value = int(value)
+    return str(value)
+
+
+def as_model_data(data):
+    """data as AbstractModelData, so that an ordinary table can be passed."""
+    if isinstance(data, AbstractModelData):
+        return data
+    return SimpleModelData(data)
+
+
+def _check_long_columns(df, roles):
+    """roles: list of (argument, column name)."""
+    messages = [
+        f"No column for {role}: {name_hint(name, df.columns)}"
+        for role, name in roles
+        if name not in df.columns
+    ]
+    if messages:
+        raise ValueError("\n".join(messages))
+    names = [name for _, name in roles]
+    if len(set(names)) < len(names):
+        raise ValueError(f"Each argument needs its own column, not {names}")
+    blank = df[names].isna().any()
+    if blank.any():
+        raise ValueError(
+            f"There are blanks in {list(blank.index[blank])}. Fill them in "
+            "or drop those rows"
+        )
+
+
+def long_to_wide(long, person, alternative, chosen=None, varying=()):
+    """
+    Converts a table with a row for each person and alternative into one with
+    a row for each person.
+
+    person: column that says who chose, or a list of columns if people chose
+        several times, such as ["person", "week"].
+    alternative: column with the name of the alternative.
+    chosen: column that is 1 for the chosen alternative and 0 for the others.
+        Leave it out if the choices are not known, to predict them.
+    varying: columns to split by alternative even if they never differ
+        within a person. The others are split only if they do.
+
+    Returns a DataFrame with person as row labels. The column chosen has the
+    name of the chosen alternative. A column that is the same in all rows of a
+    person, such as income, stays as it is. Others, such as cost, become
+    cost_air, cost_train and so on. If some people lack a row for some
+    alternative, columns avail_air, avail_train and so on say with 1 or 0
+    whether there was one.
+    """
+    df = to_dataframe(long)
+    persons = person if isinstance(person, list) else [person]
+    persons = [column_name(name) for name in persons]
+    alternative = column_name(alternative)
+    roles = [("person", name) for name in persons]
+    roles.append(("alternative", alternative))
+    if chosen is not None:
+        chosen = column_name(chosen)
+        roles.append(("chosen", chosen))
+    _check_long_columns(df, roles)
+    others = [c for c in df.columns if c not in [name for _, name in roles]]
+    varying = [varying] if isinstance(varying, str) else varying
+    varying = [column_name(name) for name in varying]
+    unknown = [name_hint(n, others) for n in varying if n not in others]
+    if unknown:
+        raise ValueError(f"varying has no such column: {', '.join(unknown)}")
+
+    names = df[alternative].map(label_text).astype(object)
+    df = df.copy()
+    df[alternative] = names
+    df = df.set_index(persons)
+
+    def who(label):
+        label = label if len(persons) > 1 else [label]
+        return ", ".join(
+            f"{n} {label_text(v)}" for n, v in zip(persons, label)
+        )
+
+    repeated = df.set_index(alternative, append=True).index.duplicated()
+    if repeated.any():
+        first = np.flatnonzero(repeated)[0]
+        raise ValueError(
+            f"{who(df.index[first])} has more than one row for "
+            f"'{names.iloc[first]}'. If people chose several times, pass a "
+            "list of columns as person, such as ['person', 'week']"
+        )
+    people = df.index.unique()
+    columns = {}
+    if chosen is not None:
+        flags = to_float_array(df[[chosen]])[:, 0]
+        if not np.isin(flags, (0, 1)).all():
+            raise ValueError(f"'{chosen}' must be 0 or 1 in every row")
+        picked = df.loc[flags == 1, alternative]
+        times = picked.index.value_counts().reindex(people, fill_value=0)
+        bad = np.flatnonzero(times != 1)
+        if len(bad):
+            raise ValueError(
+                f"Each person must have exactly one row with '{chosen}' = 1, "
+                f"but {len(bad)} do(es) not. The first is "
+                f"{who(people[bad[0]])}, with {times.iloc[bad[0]]}"
+            )
+        columns[chosen] = picked.reindex(people)
+
+    groups = df.groupby(level=list(range(len(persons))), sort=False)
+    split = [
+        c
+        for c in others
+        if c in varying or (groups[c].nunique(dropna=False) > 1).any()
+    ]
+    first_rows = df[~df.index.duplicated()]
+    parts = {
+        name: df[df[alternative] == name] for name in dict.fromkeys(names)
+    }
+    new = [(c, first_rows[c]) for c in others if c not in split]
+    new += [
+        (f"{c}_{name}", part[c].reindex(people))
+        for c in split
+        for name, part in parts.items()
+    ]
+    if any(len(part) < len(people) for part in parts.values()):
+        new += [
+            (
+                f"avail_{name}",
+                pd.Series(people.isin(part.index).astype(int), index=people),
+            )
+            for name, part in parts.items()
+        ]
+    for name, values in new:
+        if name in columns:
+            raise ValueError(
+                f"Two columns of the result would be named '{name}'. Rename "
+                "a column of the data"
+            )
+        columns[name] = values
+    return pd.DataFrame(columns, index=people)
 
 
 class AbstractModelData(abc.ABC):

@@ -7,7 +7,7 @@ import re
 import pytest
 
 from helpers import make_model
-from reference import TRAVEL_COEFS
+from reference import TRAVEL_COEFS, travel_long
 
 DOCS = pathlib.Path(__file__).parents[1] / "docs"
 PAGES = sorted(DOCS.glob("*.md"))
@@ -25,13 +25,18 @@ def lines(text):
 
 
 def test_pages_are_found():
-    assert "reading-results.md" in [page.name for page in PAGES]
+    names = {page.name for page in PAGES}
+    assert {"preparing-data.md", "reading-results.md"} <= names
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda page: page.name)
 def test_page(page, travel, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    names = {"model": travel_model(travel), "data": travel}
+    names = {
+        "model": travel_model(travel),
+        "data": travel,
+        "long": travel_long(),
+    }
     blocks = BLOCK.findall(page.read_text(encoding="utf-8"))
     assert blocks
     for code, shown in blocks:
