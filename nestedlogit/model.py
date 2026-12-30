@@ -362,6 +362,7 @@ class NestedLogitModel(ModelBase):
 
         self._check_columns()
         self._check_complete({name: () for name in self.endog_names})
+        self._check_counts()
         self._check_availability()
         self._check_complete(self._attribute_classes())
         self.default_lbx = self._concat_vals(-np.inf, 0.1)
@@ -524,6 +525,34 @@ class NestedLogitModel(ModelBase):
             messages.append(
                 "Correct the data or drop these rows. Mark an alternative "
                 "unavailable only if it was not offered"
+            )
+            raise ValueError("\n".join(messages))
+
+    def _check_counts(self):
+        """
+        Raises ValueError if a class was chosen a negative number of times.
+        Rows are numbered from 0.
+        """
+        cols = [self.data_name_to_i[name] for name in self.endog_names]
+        found = []
+        for i in range(0, self.nobs, self.data.max_rows):
+            stop = min(i + self.data.max_rows, self.nobs)
+            rows = self.data.get_data(i, stop)
+            found.append(np.argwhere(rows[:, cols] < 0) + np.array([i, 0]))
+        found = np.concatenate(found)
+        messages = []
+        for j, name in enumerate(self.endog_names):
+            bad = found[found[:, 1] == j, 0]
+            if len(bad):
+                messages.append(
+                    f"'{name}' has a negative number of choices in "
+                    f"{len(bad)} row(s), first in row {bad[0]}"
+                )
+        if messages:
+            messages.append(
+                "Correct the data. Returns and cancellations are not choices, "
+                "so subtract them from the sale they belong to or leave them "
+                "out"
             )
             raise ValueError("\n".join(messages))
 
