@@ -172,9 +172,16 @@ class ModelBase:
         free = np.unique(group[np.isnan(held)])
         # z[i, k] is 1 if parameter i moves with the kth free parameter
         z = (group[:, None] == free).astype(float)
-        cov_free, determined = invert_information(
-            z.T @ info @ z, z.T @ self._information_scale()
+        scale = self._information_scale()
+        cov_free, determined, _ = invert_information(
+            z.T @ info @ z, z.T @ scale
         )
+        # A bound or nest order that stops a parameter doesn't lower the count:
+        # the data chose to stop there.
+        moves = lbx < ubx
+        num_estimated = invert_information(
+            info[np.ix_(moves, moves)], scale[moves]
+        )[2]
         cov_params = np.full(info.shape, np.nan)
         moving = np.flatnonzero(np.isnan(held))
         k = np.searchsorted(free, group[moving])
@@ -228,6 +235,7 @@ class ModelBase:
                 for name, lb, ub in zip(self.param_names, lbx, ubx)
                 if lb == ub
             ],
+            num_estimated=num_estimated,
         )
 
     def fit(self, start_params, lbx, ubx, ipopt_options={}, order_pairs=()):
@@ -310,10 +318,10 @@ class ModelBase:
         """
         raise NotImplementedError
 
-    def null_is_nested(self):
+    def null_is_nested(self, lbx=None, ubx=None):
         """
         Whether the model of fit_null is a special case of this one, which
-        the likelihood-ratio test needs.
+        the likelihood-ratio test needs. lbx and ubx are the bounds of the fit.
         """
         raise NotImplementedError
 
@@ -785,11 +793,18 @@ class NestedLogitModel(ModelBase):
             or ranges[self.availability_vars[c]][1] > 0
         ]
 
-    def null_is_nested(self):
+    def null_is_nested(self, lbx=None, ubx=None):
         """
         True if the coefficients can give each offered class its own constant.
-        A coefficient counts if all its data columns have a single value.
+        A coefficient counts if all its data columns have a single value and
+        it is not fixed. The bounds must allow 0 for the other coefficients
+        and 1 for the nest parameters.
         """
+        lbx = self.default_lbx if lbx is None else lbx
+        ubx = self.default_ubx if ubx is None else ubx
+        allowed = (lbx <= self.null_values) & (self.null_values <= ubx)
+        if not allowed[len(self.coefs_l) :].all():
+            return False
         offered = self._offered_classes()
         names = list(self._attribute_classes())
         fixed = {None: 1.0}
@@ -798,8 +813,11 @@ class NestedLogitModel(ModelBase):
                 fixed[name] = lo
         # adding the same constant to every class changes nothing
         rows = [np.ones(len(offered))]
-        for _, spec in self.coefs_l:
-            if all(name in fixed for name in spec):
+        for i, (_, spec) in enumerate(self.coefs_l):
+            if not all(name in fixed for name in spec):
+                if not allowed[i]:
+                    return False
+            elif lbx[i] < ubx[i]:
                 row = np.zeros(len(offered))
                 for name, class_or_nest_names in spec.items():
                     classes = self._term_classes(class_or_nest_names)

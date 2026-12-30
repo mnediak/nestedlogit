@@ -17,6 +17,7 @@ class ModelResults:
         tied=(),
         fixed=(),
         bounds=None,
+        num_estimated=None,
     ):
         """
         undetermined: names of the parameters that the data do not determine.
@@ -26,6 +27,10 @@ class ModelResults:
         tied: (inner, outer) pairs of nest parameters that nest order makes
             equal. Their standard errors treat each pair as one parameter.
         bounds: (lbx, ubx) arrays used in the fit.
+        num_estimated: number of parameters that the data determine, used in
+            aic, bic and the degrees of freedom. Fixed ones don't count, and
+            four constants of which only the differences matter count as
+            three. None means num_params.
 
         tvalues and pvalues test each parameter against model.null_values: 1
         for nest parameters, 0 for the others.
@@ -44,10 +49,13 @@ class ModelResults:
         self.llf = model.loglike(params)
         self.nobs = model.nobs
         self.num_choices = model.num_choices
-        self.df_resid = model.df_resid
         self.num_params = model.num_params
-        self.aic = 2 * (self.num_params - self.llf)
-        self.bic = self.num_params * np.log(self.num_choices) - 2 * self.llf
+        if num_estimated is None:
+            num_estimated = self.num_params
+        self.num_estimated = num_estimated
+        self.df_resid = self.nobs - num_estimated
+        self.aic = 2 * (num_estimated - self.llf)
+        self.bic = num_estimated * np.log(self.num_choices) - 2 * self.llf
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
@@ -66,8 +74,8 @@ class ModelResults:
         self.null_results = self.model.fit_null(*args, **kwargs)
         self.llnull = self.null_results.llf
         self.llr = 2 * (self.llf - self.llnull)
-        df = self.model.num_params - self.null_results.model.num_params
-        self.null_is_nested = self.model.null_is_nested()
+        df = self.num_estimated - self.null_results.num_estimated
+        self.null_is_nested = self.model.null_is_nested(*(self.bounds or ()))
         self.llr_pvalue = np.nan
         if self.null_is_nested and df > 0:
             self.llr_pvalue = scipy.stats.chi2.sf(self.llr, df)
@@ -120,7 +128,7 @@ class ModelResults:
             ("Model:", model_name),
             ("No. Observations:", self.nobs),
             ("Df Residuals:", self.df_resid),
-            ("Df Model:", self.num_params),
+            ("Df Model:", self.num_estimated),
             ("Converged:", "Yes" if self.converged else "No"),
             ("Log-Likelihood:", "%8.5g" % self.llf),
         ]
@@ -205,14 +213,20 @@ class ModelResults:
                 f"No standard error: {', '.join(held)}.\n"
                 "The other standard errors take these values as given."
             )
+        if self.num_estimated < self.num_params:
+            toret.append(
+                f"AIC, BIC and the degrees of freedom count "
+                f"{self.num_estimated} of the {self.num_params} parameters."
+            )
         if self.null_results is None:
             toret.append(
                 "Call use_fit_null to get prsquared, llnull, and llr_pvalue."
             )
         elif not self.null_is_nested:
             toret.append(
-                "The null model has a constant for each alternative, and this "
-                "model does not,\nso the likelihood-ratio test does not apply."
+                "The null model has a constant for each alternative. It is "
+                "not a special case of\nthis model with these bounds, so the "
+                "likelihood-ratio test does not apply."
             )
 
         return "\n".join(toret)

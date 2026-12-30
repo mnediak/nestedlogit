@@ -47,8 +47,9 @@ def random_multinomial(bitgen, n, p, size):
 
 def invert_information(info, scale):
     """
-    Returns (inverse, determined), where determined says for each parameter
-    whether the data determine it. Rows and columns of others are NaN.
+    Returns (inverse, determined, rank). determined says for each parameter
+    whether the data determine it. Rows and columns of others are NaN. rank
+    is the number of parameters, or combinations of them, that are determined.
 
     scale: roughly the largest possible diagonal of info. Comparing with it
     makes the answer independent of the units of the data.
@@ -69,4 +70,4 @@ def invert_information(info, scale):
     determined[steep] = ~moves
     full = np.full(info.shape, np.nan)
     full[np.ix_(determined, determined)] = inverse[np.ix_(~moves, ~moves)]
-    return full, determined
+    return full, determined, int((~flat).sum())
