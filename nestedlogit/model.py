@@ -383,6 +383,7 @@ class NestedLogitModel(ModelBase):
         self.coefs = dict(coefficients)
         self.nest_params = dict(nest_params)
         self._check_terms()
+        self._check_param_names()
         # in the order of nests, so that param_names is the same in every run
         named = set().union(*self.nest_params.values())
         self.nest_params = {
@@ -445,6 +446,33 @@ class NestedLogitModel(ModelBase):
                 for n in names
                 if n not in allowed
             ]
+        if messages:
+            raise ValueError("\n".join(messages))
+
+    def _check_param_names(self):
+        """
+        Raises ValueError if a name would stand for two parameters, or a nest
+        would have two parameters.
+        """
+        given = [n for names in self.nest_params.values() for n in set(names)]
+        automatic = [n for n in self.nests if n not in given]
+        messages = [
+            f"'{name}' is both a coefficient and the parameter of a nest. "
+            "Rename the coefficient or the nest"
+            for name in dict.fromkeys([*automatic, *self.nest_params])
+            if name in self.coefs
+        ]
+        messages += [
+            f"'{name}' in nest_params is also the name of a nest that is not "
+            f"in nest_params. Rename it, or add '{name}' to one of the lists"
+            for name in self.nest_params
+            if name in automatic
+        ]
+        messages += [
+            f"Nest '{name}' is in more than one entry of nest_params"
+            for name in self.nests
+            if given.count(name) > 1
+        ]
         if messages:
             raise ValueError("\n".join(messages))
 
