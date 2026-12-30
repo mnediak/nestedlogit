@@ -16,9 +16,8 @@ X, y = make_classification(
     n_classes=nc,
     random_state=2,
 )
-model = LogisticRegression(
-    multi_class="multinomial", penalty=None, fit_intercept=False
-)
+# C=np.inf means no penalty
+model = LogisticRegression(C=np.inf, fit_intercept=False)
 model.fit(X, y)
 print("model.coef_:")
 print(model.coef_)

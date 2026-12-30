@@ -226,6 +226,13 @@ class ModelBase:
         """
         raise NotImplementedError
 
+    def null_is_nested(self):
+        """
+        Whether the model of fit_null is a special case of this one, which
+        the likelihood-ratio test needs.
+        """
+        raise NotImplementedError
+
 
 class NestedLogitModel(ModelBase):
     """Nested Logit model."""
@@ -636,14 +643,62 @@ class NestedLogitModel(ModelBase):
         pairs = self.nest_order_pairs() if enforce_nest_order else []
         return super().fit(start_params, lbx, ubx, ipopt_options, pairs)
 
+    def _column_ranges(self, names):
+        """Dict, each entry is (data_name: (min, max)). NaN if any is NaN."""
+        cols = [self.data_name_to_i[name] for name in names]
+        lo = np.full(len(cols), np.inf)
+        hi = np.full(len(cols), -np.inf)
+        for i in range(0, self.nobs, self.data.max_rows):
+            stop = min(i + self.data.max_rows, self.nobs)
+            rows = self.data.get_data(i, stop)[:, cols]
+            lo = np.minimum(lo, rows.min(axis=0))
+            hi = np.maximum(hi, rows.max(axis=0))
+        return dict(zip(names, zip(lo, hi)))
+
+    def _offered_classes(self):
+        """The classes that are available in at least one row."""
+        ranges = self._column_ranges(list(self.availability_vars.values()))
+        return [
+            c
+            for c in self.classes
+            if c not in self.availability_vars
+            or ranges[self.availability_vars[c]][1] > 0
+        ]
+
+    def null_is_nested(self):
+        """
+        True if the coefficients can give each offered class its own constant.
+        A coefficient counts if all its data columns have a single value.
+        """
+        offered = self._offered_classes()
+        names = list(self._attribute_classes())
+        fixed = {None: 1.0}
+        for name, (lo, hi) in self._column_ranges(names).items():
+            if lo == hi:
+                fixed[name] = lo
+        # adding the same constant to every class changes nothing
+        rows = [np.ones(len(offered))]
+        for _, spec in self.coefs_l:
+            if all(name in fixed for name in spec):
+                row = np.zeros(len(offered))
+                for name, class_or_nest_names in spec.items():
+                    classes = self._term_classes(class_or_nest_names)
+                    row += [fixed[name] * (c in classes) for c in offered]
+                rows.append(row)
+        return bool(np.linalg.matrix_rank(np.array(rows)) == len(offered))
+
     def fit_null(self, *args, **kwargs):
+        """
+        Fit with only a constant for each class but one. A class that is never
+        available has no effect, so it gets no constant.
+        """
         cols = list(self.availability_vars.values()) + self.endog_names
         model = NestedLogitModel(
             self.data.subdata(cols),
             classes=self.classes,
             availability_vars=self.availability_vars,
             coefficients={
-                cls: {None: [cls]} for cls in list(self.classes)[1:]
+                cls: {None: [cls]} for cls in self._offered_classes()[1:]
             },
         )
         return model.fit(*args, **kwargs)

@@ -29,12 +29,18 @@ class ModelResults:
         self.null_results = None
 
     def use_fit_null(self, *args, **kwargs):
-        """Calculates the stuff based on the results of model.fit_null"""
+        """
+        Calculates the stuff based on the results of model.fit_null.
+        llr_pvalue is NaN if the null model is not a special case of the model.
+        """
         self.null_results = self.model.fit_null(*args, **kwargs)
         self.llnull = self.null_results.llf
         self.llr = 2 * (self.llf - self.llnull)
         df = self.model.num_params - self.null_results.model.num_params
-        self.llr_pvalue = scipy.stats.chi2.sf(self.llr, df)
+        self.null_is_nested = self.model.null_is_nested()
+        self.llr_pvalue = np.nan
+        if self.null_is_nested and df > 0:
+            self.llr_pvalue = scipy.stats.chi2.sf(self.llr, df)
         self.prsquared = 1 - self.llf / self.llnull
 
     def conf_int(self, alpha=0.05):
@@ -60,7 +66,12 @@ class ModelResults:
             null_res_info = [
                 ("Pseudo R-squ.:", "%#6.4g" % self.prsquared),
                 ("LL-Null:", "%#8.5g" % self.llnull),
-                ("LLR p-value:", "%#6.4g" % self.llr_pvalue),
+                (
+                    "LLR p-value:",
+                    "n/a"
+                    if np.isnan(self.llr_pvalue)
+                    else "%#6.4g" % self.llr_pvalue,
+                ),
             ]
             if not self.null_results.converged:
                 null_res_info.append(("LL-Null Converged:", "No"))
@@ -106,6 +117,11 @@ class ModelResults:
         if self.null_results is None:
             toret.append(
                 "Call use_fit_null to get prsquared, llnull, and llr_pvalue."
+            )
+        elif not self.null_is_nested:
+            toret.append(
+                "The null model has a constant for each alternative, and this "
+                "model does not,\nso the likelihood-ratio test does not apply."
             )
 
         return "\n".join(toret)
