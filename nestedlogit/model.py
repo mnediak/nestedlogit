@@ -736,6 +736,22 @@ class NestedLogitModel(ModelBase):
         cols = [names.index(n) for n in self.exog_names]
         return to_float_array(df.iloc[:, cols])
 
+    def _check_exog_availability(self, exog):
+        """
+        exog: ndarray from _exog_array.
+        Raises ValueError unless availability is 0, 1 or missing. Where it is
+        missing, the probabilities of the row are NaN.
+        """
+        for name in dict.fromkeys(self.availability_vars.values()):
+            values = exog[:, self.exog_names.index(name)]
+            allowed = (values == 0) | (values == 1) | np.isnan(values)
+            bad = np.flatnonzero(~allowed)
+            if len(bad):
+                raise ValueError(
+                    f"'{name}' must be 0 or 1, but is {values[bad[0]]:g} in "
+                    f"row {bad[0]} ({len(bad)} row(s) in total)"
+                )
+
     @staticmethod
     def _total_counts_array(total_counts, nrows):
         """One count per row; None means 1, and a single number is repeated."""
@@ -755,11 +771,13 @@ class NestedLogitModel(ModelBase):
         """
         exog: DataFrame or dict containing the columns in exog_names, in any
             order, or an ndarray with exactly those columns in that order.
+            Availability must be 0 or 1. Rows are numbered from 0 in errors.
         total_counts: number of choices in each row (default 1).
 
         Note: column names of output are given by endog_out_colnames.
         """
         exog = self._exog_array(exog)
+        self._check_exog_availability(exog)
         total_counts = self._total_counts_array(total_counts, exog.shape[0])
         params = self.params_arr(params)
         total_counts = total_counts[:, None]
