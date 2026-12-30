@@ -51,6 +51,10 @@ class _Callback(ad.Callback):
         return [ad.DM(sp, np.zeros(sp.nnz())) for sp in self.outputs]
 
 
+# Curvature added for the optimizer, relative to model._curvature_scale(). It
+# must exceed the rounding errors, but be too small to slow down the search.
+EXTRA_CURVATURE = 1e-15
+
 # print nothing, not even the banner
 SILENT = {"print_level": 0, "sb": "yes"}
 
@@ -74,6 +78,12 @@ def maximize(
     scalar = ad.Sparsity.dense(1, 1)
     order = ad.Sparsity.dense(len(order_pairs), 1)
     lower = model._loglike_casadi_funcs[3]
+    # Where the data do not determine the parameters, slope and curvature are
+    # only rounding errors, and their ratio could be a huge step. The extra
+    # curvature prevents that. It does not move the optimum.
+    rows, cols = map(np.array, lower.get_triplet())
+    extra = EXTRA_CURVATURE * model._curvature_scale()[cols]
+    extra[rows != cols] = 0.0
     errors = []
     values = {}
 
@@ -90,7 +100,7 @@ def maximize(
         # The order constraints are linear, so they add nothing. Ipopt needs
         # the upper triangle; the model gives the lower one.
         H = model.hessian(x, sparse_out=True, tril=True)
-        return [ad.DM(lower, -obj_factor * H.data).T]
+        return [ad.DM(lower, obj_factor * (extra - H.data)).T]
 
     loglike = _Callback("loglike", objective, [vector], [scalar], errors)
     grad_f = _Callback(

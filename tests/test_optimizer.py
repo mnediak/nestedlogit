@@ -26,6 +26,9 @@ class Quadratic:
     def __init__(self):
         self.points = []
 
+    def _curvature_scale(self):
+        return np.ones(3)
+
     def loglike(self, x):
         self.points.append(tuple(x))
         return -0.5 * (x - self.best) @ self.Q @ (x - self.best)

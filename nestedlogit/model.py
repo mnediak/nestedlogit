@@ -174,6 +174,10 @@ class ModelBase:
             res += res.T - scipy.sparse.diags(res.diagonal(), format="csc")
         return res if sparse_out else res.toarray()
 
+    def _curvature_scale(self):
+        """For each parameter, roughly its largest possible information."""
+        return np.full(self.num_params, float(self.num_choices))
+
     def _centered_information(self, params, free):
         """
         Returns (info, scale, shift): the information about q, where
@@ -759,6 +763,30 @@ class NestedLogitModel(ModelBase):
             moments.append(total / np.maximum(nrows, 1))
             mean = moments[0]
         return moments
+
+    def _curvature_scale(self):
+        """
+        The mean square of the columns of each coefficient, but no more than
+        10^4 times their variance, which a large offset doesn't change. 0 for
+        constants and nests: they don't need it, and it can stop the search
+        when a constant makes up for a large offset.
+        """
+        names = list(self._attribute_classes())
+        moments = {None: (0.0, 0.0)}
+        if names:
+            moments.update(zip(names, zip(*self._column_moments(names))))
+        sizes = []
+        for _, spec in self.coefs_l:
+            columns = [moments[name] for name in spec] or [(0.0, 0.0)]
+            means, variances = np.array(columns).T
+            size = np.sum(variances + means**2)
+            spread = np.sum(variances + (means - means.mean()) ** 2)
+            # with a single value there is no variance but rounding errors
+            if spread > 1e-20 * size:
+                size = min(size, 1e4 * spread)
+            sizes.append(size)
+        sizes += [0.0] * len(self.nest_params)
+        return self.num_choices * np.array(sizes)
 
     def _centered_information(self, params, free):
         """
