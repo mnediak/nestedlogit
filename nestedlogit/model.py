@@ -8,7 +8,7 @@ import scipy
 import warnings
 
 from .data import column_names, to_float_array
-from .util import random_multinomial
+from .util import invert_information, random_multinomial
 from .nestspec import NestSpec
 from .results import ModelResults
 
@@ -134,15 +134,34 @@ class ModelBase:
             res += res.T - scipy.sparse.diags(res.diagonal(), format="csc")
         return res if sparse_out else res.toarray()
 
+    def _information_scale(self):
+        """Per parameter, roughly its largest possible information."""
+        return np.full(self.num_params, float(self.num_choices))
+
     def _fit_result(self, params, converged, convergence_msg):
-        Hval = self.hessian(params)
-        try:
-            Hinv = scipy.linalg.inv(-Hval)
-        except scipy.linalg.LinAlgError:
-            print("Information matrix:", -Hval)
-            print("Eigenvalues:", scipy.linalg.eigh(-Hval)[0])
-            raise
-        return ModelResults(self, params, Hinv, converged, convergence_msg)
+        cov_params, determined = invert_information(
+            self.information(params), self._information_scale()
+        )
+        undetermined = [
+            name for name, ok in zip(self.param_names, determined) if not ok
+        ]
+        if undetermined:
+            warnings.warn(
+                f"The data do not determine these parameters: {undetermined}. "
+                "Do not use their estimates; they have no standard errors. "
+                "Common causes: a constant for every alternative, a variable "
+                "that is the same for all alternatives, a repeated variable, "
+                "a nest with one alternative, an alternative that nobody "
+                "chose, or a variable that predicts choices perfectly"
+            )
+        return ModelResults(
+            self,
+            params,
+            cov_params,
+            converged,
+            convergence_msg,
+            undetermined=undetermined,
+        )
 
     def fit(self, start_params, lbx, ubx, ipopt_options={}, order_pairs=()):
         """
@@ -437,6 +456,26 @@ class NestedLogitModel(ModelBase):
             total += self.data.get_data(i, stop)[:, cols].sum()
         return total
 
+    def _information_scale(self):
+        """
+        Choices times the mean square of the coefficient's variables; for nest
+        parameters, just the number of choices.
+        """
+        names = list(self._attribute_classes())
+        cols = [self.data_name_to_i[name] for name in names]
+        squares = np.zeros(len(names))
+        for i in range(0, self.nobs, self.data.max_rows):
+            stop = min(i + self.data.max_rows, self.nobs)
+            rows = self.data.get_data(i, stop)[:, cols]
+            # a value can be missing where the alternative is unavailable
+            squares += np.nansum(rows**2, axis=0)
+        mean_square = {None: 1.0, **dict(zip(names, squares / self.nobs))}
+        per_choice = [
+            sum(mean_square[name] for name in spec) for _, spec in self.coefs_l
+        ]
+        per_choice += [1.0] * len(self.nest_params)
+        return self.num_choices * np.array(per_choice)
+
     def _concat_vals(self, a, b):
         av = np.full(len(self.coefs_l), a)
         bv = np.full(len(self.nest_params), b)
@@ -701,4 +740,7 @@ class NestedLogitModel(ModelBase):
                 cls: {None: [cls]} for cls in self._offered_classes()[1:]
             },
         )
-        return model.fit(*args, **kwargs)
+        with warnings.catch_warnings():
+            # the constant of a class that nobody chose; llf is still right
+            warnings.filterwarnings("ignore", "The data do not determine")
+            return model.fit(*args, **kwargs)

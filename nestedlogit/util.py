@@ -43,3 +43,30 @@ def random_multinomial(bitgen, n, p, size):
         dn -= out[..., j]
     out[..., -1] = dn
     return out
+
+
+def invert_information(info, scale):
+    """
+    Returns (inverse, determined), where determined says for each parameter
+    whether the data determine it. Rows and columns of others are NaN.
+
+    scale: roughly the largest possible diagonal of info. Comparing with it
+    makes the answer independent of the units of the data.
+    """
+    diag = np.abs(np.diag(info))
+    steep = diag > 1e-8 * scale
+    root = np.sqrt(diag[steep])
+    vals, vecs = np.linalg.eigh(
+        info[np.ix_(steep, steep)] / np.outer(root, root)
+    )
+    flat = np.abs(vals) < 1e-9
+    # parameters that can move along a flat direction
+    moves = (np.abs(vecs[:, flat]) > 1e-5).any(axis=1)
+    inverse = (vecs[:, ~flat] / vals[~flat]) @ vecs[:, ~flat].T
+    inverse /= np.outer(root, root)
+
+    determined = steep.copy()
+    determined[steep] = ~moves
+    full = np.full(info.shape, np.nan)
+    full[np.ix_(determined, determined)] = inverse[np.ix_(~moves, ~moves)]
+    return full, determined

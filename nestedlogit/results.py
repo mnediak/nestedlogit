@@ -5,12 +5,25 @@ import warnings
 
 
 class ModelResults:
-    def __init__(self, model, params, cov_params, converged, convergence_msg):
+    def __init__(
+        self,
+        model,
+        params,
+        cov_params,
+        converged,
+        convergence_msg,
+        undetermined=(),
+    ):
+        """
+        undetermined: names of the parameters that the data do not determine.
+            Their standard errors are NaN.
+        """
         self.model = model
         self.params = params
         self.cov_params = cov_params
         self.converged = converged
         self.convergence_msg = convergence_msg
+        self.undetermined = list(undetermined)
 
         self.llf = model.loglike(params)
         self.nobs = model.nobs
@@ -95,11 +108,10 @@ class ModelResults:
             (
                 name,
                 "%#10.4f" % val,
-                "%#9.3f" % stderr,
-                "%#9.3f" % tval,
-                "%#9.3f" % pval,
-                "%#9.3f" % lo,
-                "%#9.3f" % hi,
+                *(
+                    "n/a" if np.isnan(x) else "%#9.3f" % x
+                    for x in (stderr, tval, pval, lo, hi)
+                ),
             )
             for name, val, stderr, tval, pval, (lo, hi) in zip(
                 pnames, self.params, self.bse, self.tvalues, self.pvalues, cint
@@ -113,6 +125,12 @@ class ModelResults:
             toret.append(
                 "WARNING: the optimizer did not converge, so do not use "
                 f"these results.\nIpopt: {self.convergence_msg}"
+            )
+        if self.undetermined:
+            toret.append(
+                "WARNING: the data do not determine these parameters: "
+                f"{', '.join(self.undetermined)}.\nDo not use their values. "
+                "The log-likelihood and the other estimates are still valid."
             )
         if self.null_results is None:
             toret.append(
