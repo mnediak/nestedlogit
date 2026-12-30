@@ -190,9 +190,10 @@ class ModelResults:
                 f"these results.\nIpopt: {self.convergence_msg}"
             )
         if self.undetermined:
+            names = ", ".join(map(str, self.undetermined))
             toret.append(
                 "WARNING: the data do not determine these parameters: "
-                f"{', '.join(self.undetermined)}.\nDo not use their values. "
+                f"{names}.\nDo not use their values. "
                 "The log-likelihood and the other estimates are still valid."
             )
         if self.model.null_values.any():

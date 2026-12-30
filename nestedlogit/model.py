@@ -6,7 +6,7 @@ import pandas as pd
 import scipy
 import warnings
 
-from .data import column_names, to_float_array
+from .data import column_name, column_names, to_float_array
 from .util import invert_information, name_hint, random_multinomial
 from .nestspec import NestSpec
 from .optimize import maximize
@@ -373,6 +373,9 @@ class NestedLogitModel(ModelBase):
             automatically get a nest_param with the same name as itself. Thus,
             using nest_params={} generates an independent param for each nest.
 
+        Column names in the data are text. Names given here are converted in
+        the same way: 0 to "0", and ("gc", "air") to "gc_air".
+
         Note that dicts are ordered (since we're in Python 3.7+)
         """
         # TODO: FORMULAS INSTEAD OF JUST NAMES
@@ -381,11 +384,17 @@ class NestedLogitModel(ModelBase):
                 raise ValueError(f"classes has a repeated name: {classes}")
             classes = {n: n for n in classes}
         # TODO: ERROR CHECKING
-        self.classes = dict(classes)
+        # the data have text as column names, so 0 becomes "0"
+        self.classes = {c: column_name(n) for c, n in dict(classes).items()}
         self.nests = dict(nests)
         self.nestspec = NestSpec(self.nests, list(self.classes))
-        self.availability_vars = dict(availability_vars)
-        self.coefs = dict(coefficients)
+        self.availability_vars = {
+            c: column_name(n) for c, n in dict(availability_vars).items()
+        }
+        self.coefs = {
+            coef: self._text_columns(coef, spec)
+            for coef, spec in dict(coefficients).items()
+        }
         self.nest_params = dict(nest_params)
         self._check_terms()
         self._check_param_names()
@@ -424,6 +433,16 @@ class NestedLogitModel(ModelBase):
         self.default_ubx = self._concat_vals(np.inf, 1.0)
         # with a lambda of 1, a nest has no effect
         self.null_values = self._concat_vals(0.0, 1.0)
+
+    @staticmethod
+    def _text_columns(coef, spec):
+        """spec with column names as strings; None means intercept."""
+        names = [None if n is None else column_name(n) for n in spec]
+        if len(set(names)) < len(names):
+            raise ValueError(
+                f"Coefficient '{coef}' has the same column twice: {list(spec)}"
+            )
+        return dict(zip(names, spec.values()))
 
     def __setstate__(self, state):
         vars(self).update(state)

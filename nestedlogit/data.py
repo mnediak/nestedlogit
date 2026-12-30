@@ -4,11 +4,16 @@ import numpy as np
 import pandas as pd
 
 
+def column_name(name):
+    """A column name as a string, joining the levels of a MultiIndex."""
+    if isinstance(name, tuple):
+        return "_".join(filter(None, map(str, name)))
+    return str(name)
+
+
 def column_names(df):
-    """Column names of df as strings, joining the levels of a MultiIndex."""
-    if isinstance(df.columns, pd.MultiIndex):
-        return ["_".join(filter(None, map(str, c))) for c in df.columns]
-    return list(map(str, df.columns))
+    """All the column names of df as strings."""
+    return [column_name(name) for name in df.columns]
 
 
 def to_dataframe(data):
