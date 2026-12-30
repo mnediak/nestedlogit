@@ -8,7 +8,7 @@ import scipy
 import warnings
 
 from .data import column_names, to_float_array
-from .util import invert_information, random_multinomial
+from .util import invert_information, name_hint, random_multinomial
 from .nestspec import NestSpec
 from .results import ModelResults
 
@@ -41,7 +41,8 @@ class ModelBase:
     def params_arr(self, params, default_params=None):
         """
         If params is ndarray, returns flattened.
-        Otherwise, treats params as dict-like, and fills missing with defaults.
+        Otherwise, treats params as dict-like (or a Series), and fills missing
+        with defaults. A name that is not a parameter raises ValueError.
         """
         if default_params is None:
             default_params = self.default_start_params
@@ -59,9 +60,18 @@ class ModelBase:
                 )
             return params
 
-        for name in params:
-            if name not in self.param_names:
-                warnings.warn(f"Invalid param name {name}")
+        if not hasattr(params, "keys"):
+            raise ValueError(
+                "Parameters must be a dict, a Series or a NumPy array, not a "
+                f"{type(params).__name__}"
+            )
+        unknown = [n for n in params.keys() if n not in self.param_names]
+        if unknown:
+            hints = [name_hint(n, self.param_names) for n in unknown]
+            raise ValueError(
+                f"No parameter is named {', '.join(hints)}. The parameters "
+                f"are {self.param_names}"
+            )
         params_arr = default_params.copy()
         for idx, name in zip(range(self.num_params), self.param_names):
             try:
@@ -362,6 +372,8 @@ class NestedLogitModel(ModelBase):
         """
         # TODO: FORMULAS INSTEAD OF JUST NAMES
         if isinstance(classes, (list, tuple)):
+            if len(set(classes)) < len(classes):
+                raise ValueError(f"classes has a repeated name: {classes}")
             classes = {n: n for n in classes}
         # TODO: ERROR CHECKING
         self.classes = dict(classes)
@@ -370,6 +382,7 @@ class NestedLogitModel(ModelBase):
         self.availability_vars = dict(availability_vars)
         self.coefs = dict(coefficients)
         self.nest_params = dict(nest_params)
+        self._check_terms()
         # in the order of nests, so that param_names is the same in every run
         named = set().union(*self.nest_params.values())
         self.nest_params = {
@@ -394,6 +407,7 @@ class NestedLogitModel(ModelBase):
         }
         super().__init__(data, default_params_dict, casadi_function_opts)
 
+        self._check_columns()
         self._check_complete({name: () for name in self.endog_names})
         self._check_availability()
         self._check_complete(self._attribute_classes())
@@ -401,6 +415,81 @@ class NestedLogitModel(ModelBase):
         self.default_ubx = self._concat_vals(np.inf, 1.0)
         # with a lambda of 1, a nest has no effect
         self.null_values = self._concat_vals(0.0, 1.0)
+
+    def _check_terms(self):
+        """
+        Raises ValueError if a coefficient or nest parameter refers to a class
+        or nest that does not exist, or has a string instead of a list.
+        """
+        uses = [
+            (f"Coefficient '{coef}'", names, [*self.classes, *self.nests])
+            for coef, spec in self.coefs.items()
+            for names in spec.values()
+        ]
+        uses += [
+            (f"Nest parameter '{param}'", names, list(self.nests))
+            for param, names in self.nest_params.items()
+        ]
+        messages = [
+            f"Nest parameter '{param}' has no nests"
+            for param, names in self.nest_params.items()
+            if not names
+        ]
+        for user, names, allowed in uses:
+            if isinstance(names, str):
+                messages.append(f"{user} needs a list: ['{names}']")
+                continue
+            messages += [
+                f"{user} refers to {name_hint(n, allowed)}, which is not in "
+                f"{allowed}"
+                for n in names
+                if n not in allowed
+            ]
+        if messages:
+            raise ValueError("\n".join(messages))
+
+    def _check_columns(self):
+        """
+        Raises ValueError if the data lack a column that the model needs, or
+        if two classes take their counts from the same column.
+        """
+        uses = [
+            (f"the choices of '{cls}'", name)
+            for cls, name in self.classes.items()
+        ]
+        uses += [
+            (f"coefficient '{coef}'", name)
+            for coef, spec in self.coefs_l
+            for name in spec
+            if name is not None
+        ]
+        uses += [
+            (f"the availability of '{cls}'", name)
+            for cls, name in self.availability_vars.items()
+        ]
+        missing = [
+            f"No column for {user}: {name_hint(name, self.data_names)}"
+            for user, name in uses
+            if name not in self.data_name_to_i
+        ]
+        if missing:
+            raise ValueError(
+                "\n".join(missing)
+                + f"\nThe columns are {self._columns_text()}"
+            )
+        if len(self.classes_r) < len(self.classes):
+            names = list(self.classes.values())
+            repeated = [n for n in self.classes_r if names.count(n) > 1]
+            raise ValueError(
+                f"Alternatives need separate choice columns, but {repeated} "
+                "is used more than once"
+            )
+
+    def _columns_text(self, limit=20):
+        names = [repr(n) for n in self.data_names]
+        more = len(names) - limit
+        end = f" and {more} more" if more > 0 else ""
+        return ", ".join(names[:limit]) + end
 
     def _term_classes(self, class_or_nest_names):
         """All the classes that a coefficient's term applies to."""

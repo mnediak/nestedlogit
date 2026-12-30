@@ -1,4 +1,5 @@
 import casadi as ad
+import difflib
 import numpy as np
 
 
@@ -11,6 +12,12 @@ def ad_available_logsumexp(u, z, none_available):
     v = ad.if_else(z > 0, u, -np.inf)
     mx = ad.if_else(none_available > 0, 0.0, ad.mmax(v))
     return mx + ad.log(ad.sum1(z * ad.exp(v - mx)) + none_available)
+
+
+def name_hint(name, known):
+    """repr of an unknown name, with the most similar known name if any."""
+    close = difflib.get_close_matches(str(name), map(str, known), n=1)
+    return repr(name) + (f" (did you mean {close[0]!r}?)" if close else "")
 
 
 def random_multinomial(bitgen, n, p, size):

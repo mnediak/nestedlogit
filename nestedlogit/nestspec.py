@@ -2,7 +2,7 @@ import casadi as ad
 import numpy as np
 import warnings
 
-from .util import ad_available_logsumexp
+from .util import ad_available_logsumexp, name_hint
 
 
 class NestNode:
@@ -111,6 +111,11 @@ class NestSpec:
                 raise ValueError(
                     f"{name} was listed as a nest name and a class name"
                 )
+            if isinstance(child_names, str):
+                raise ValueError(
+                    f"The members of nest '{name}' must be a list: "
+                    f"['{child_names}'], not '{child_names}'"
+                )
             child_names = list(child_names)
             if not child_names:
                 raise ValueError(f"{name} has no children")
@@ -135,7 +140,11 @@ class NestSpec:
                         "(is not str or int)"
                     )
                 if name not in self.name_to_node:
-                    raise ValueError(f"{name} not found in nests or classes")
+                    known = [n for n in self.name_to_node if n is not None]
+                    raise ValueError(
+                        f"{name_hint(name, known)} not found in nests or "
+                        "classes"
+                    )
                 node.children[j] = self.name_to_node[name]
         self._finish_init()
 

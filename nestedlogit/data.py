@@ -1,4 +1,5 @@
 import abc
+from collections import Counter
 import numpy as np
 import pandas as pd
 
@@ -13,16 +14,16 @@ def column_names(df):
 def to_dataframe(data):
     """Sets df = pd.DataFrame(data), and then cleans up df.columns so it
     is a list of unique strings (instead of a MultiIndex, being a generator,
-    containing ints or something else, or having duplicate column names).
+    or containing ints or something else). Duplicate names raise ValueError.
     """
     df = pd.DataFrame(data)
     cols = column_names(df)
-    counts = {c: (n, 0) for c, n in zip(*np.unique(cols, return_counts=True))}
-    for i in range(len(cols)):
-        c = cols[i]
-        if counts[c][0] > 1:
-            cols[i] = c + "_" + str(counts[c][1])
-            counts[c][1] += 1
+    repeated = [c for c, n in Counter(cols).items() if n > 1]
+    if repeated:
+        raise ValueError(
+            f"The data have more than one column named {repeated}. Rename or "
+            "drop the extra ones"
+        )
     df.columns = cols
     return df
 
@@ -42,7 +43,7 @@ def yx_to_dataframe(data):
             raise ValueError("data is tuple not of length 2")
         endog = to_dataframe(data[0])
         exog = to_dataframe(data[1])
-        df = pd.concat([endog, exog], axis=1, copy=False)
+        df = pd.concat([endog, exog], axis=1)
         if set(endog.columns) & set(exog.columns):
             ycols = ["y" + str(c) for c in endog.columns]
             xcols = ["x" + str(c) for c in exog.columns]
