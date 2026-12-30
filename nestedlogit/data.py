@@ -80,6 +80,14 @@ class AbstractModelData(abc.ABC):
     # this is the max # of rows that can be requested through get_data
     max_rows = NotImplemented
 
+    def __getstate__(self):
+        """For pickle: all but scratch, which is working memory."""
+        return {k: v for k, v in vars(self).items() if k != "scratch"}
+
+    def __setstate__(self, state):
+        vars(self).update(state)
+        self.scratch = np.empty((self.max_rows, self.shape[1]))
+
     @abc.abstractmethod
     def get_data(self, start, stop):
         """Returns the rows indexed by start:stop, as ndarray. It is assumed

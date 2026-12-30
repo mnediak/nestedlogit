@@ -38,6 +38,11 @@ class ModelBase:
         """Number of choices, the sample size for BIC. One per row here."""
         return self.nobs
 
+    def __getstate__(self):
+        """For pickle: all but the CasADi objects, which are made again."""
+        made_again = ("_loglike_casadi_funcs", "_probs_casadi", "nestspec")
+        return {k: v for k, v in vars(self).items() if k not in made_again}
+
     def params_arr(self, params, default_params=None):
         """
         If params is ndarray, returns flattened.
@@ -419,6 +424,13 @@ class NestedLogitModel(ModelBase):
         self.default_ubx = self._concat_vals(np.inf, 1.0)
         # with a lambda of 1, a nest has no effect
         self.null_values = self._concat_vals(0.0, 1.0)
+
+    def __setstate__(self, state):
+        vars(self).update(state)
+        with warnings.catch_warnings():
+            # already given when the model was made
+            warnings.simplefilter("ignore")
+            self.nestspec = NestSpec(self.nests, list(self.classes))
 
     def _check_terms(self):
         """
