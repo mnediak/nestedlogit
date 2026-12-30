@@ -138,13 +138,70 @@ class ModelBase:
         """Per parameter, roughly its largest possible information."""
         return np.full(self.num_params, float(self.num_choices))
 
-    def _fit_result(self, params, converged, convergence_msg):
-        cov_params, determined = invert_information(
-            self.information(params), self._information_scale()
+    def _held_at_bounds(self, params, info, lbx, ubx):
+        """
+        For each parameter, the bound it has reached, or its value if fixed;
+        NaN if it is free. Distance is measured in standard errors, so units
+        do not matter.
+        """
+        steep = np.abs(np.diag(info))
+        known = steep > 1e-8 * self._information_scale()
+        root = np.sqrt(np.where(known, steep, 1.0))
+        held = np.where(lbx == ubx, lbx, np.nan)
+        for sign, bound in ((-1, lbx), (1, ubx)):
+            near = sign * (bound - params) * root < 1e-4
+            held = np.where(known & near, bound, held)
+        return held
+
+    def _fit_result(
+        self, params, converged, convergence_msg, lbx, ubx, tied=()
+    ):
+        """
+        Parameters held at a bound are treated as constants, and each (i, j)
+        in tied as a single parameter.
+        """
+        info = self.information(params)
+        held = self._held_at_bounds(params, info, lbx, ubx)
+        group = np.arange(self.num_params)
+        for i, j in tied:
+            group[group == group[i]] = group[j]
+        for k in np.unique(group[~np.isnan(held)]):
+            held[group == k] = np.nanmax(held[group == k])
+        free = np.unique(group[np.isnan(held)])
+        # z[i, k] is 1 if parameter i moves with the kth free parameter
+        z = (group[:, None] == free).astype(float)
+        cov_free, determined = invert_information(
+            z.T @ info @ z, z.T @ self._information_scale()
         )
-        undetermined = [
-            name for name, ok in zip(self.param_names, determined) if not ok
+        cov_params = np.full(info.shape, np.nan)
+        moving = np.flatnonzero(np.isnan(held))
+        k = np.searchsorted(free, group[moving])
+        cov_params[np.ix_(moving, moving)] = cov_free[np.ix_(k, k)]
+        undetermined = [self.param_names[i] for i in moving[~determined[k]]]
+
+        at_bound = {
+            name: float(value)
+            for name, value, lb, ub in zip(self.param_names, held, lbx, ubx)
+            if lb < ub and not np.isnan(value)
+        }
+        for name, value in at_bound.items():
+            warnings.warn(
+                f"'{name}' is held at {value:g} by a bound, so it has no "
+                "standard error. The others are calculated as if it were "
+                "fixed there. Refit with a wider bound to see what the data "
+                "suggest"
+            )
+        tied = [
+            (self.param_names[i], self.param_names[j])
+            for i, j in tied
+            if np.isnan(held[i])
         ]
+        for inner, outer in tied:
+            warnings.warn(
+                f"'{inner}' <= '{outer}' is binding: the data do not support "
+                "this inner nest. The standard errors treat the two as one "
+                "parameter"
+            )
         if undetermined:
             warnings.warn(
                 f"The data do not determine these parameters: {undetermined}. "
@@ -161,6 +218,13 @@ class ModelBase:
             converged,
             convergence_msg,
             undetermined=undetermined,
+            at_bound=at_bound,
+            tied=tied,
+            fixed=[
+                name
+                for name, lb, ub in zip(self.param_names, lbx, ubx)
+                if lb == ub
+            ],
         )
 
     def fit(self, start_params, lbx, ubx, ipopt_options={}, order_pairs=()):
@@ -209,12 +273,14 @@ class ModelBase:
                 Hrowindices = np.array(Hccs[1])
                 return (Hrowindices, Hcolindices)
 
+        lbx = self.params_arr(lbx, self.default_lbx)
+        ubx = self.params_arr(ubx, self.default_ubx)
         nlp = cyipopt.Problem(
             n=self.num_params,
             m=num_pairs,
             problem_obj=LoglikeSpec(self),
-            lb=self.params_arr(lbx, self.default_lbx),
-            ub=self.params_arr(ubx, self.default_ubx),
+            lb=lbx,
+            ub=ubx,
             cl=np.full(num_pairs, -np.inf),
             cu=np.zeros(num_pairs),
         )
@@ -230,14 +296,10 @@ class ModelBase:
                 "The optimizer did not converge, so do not use these "
                 f"estimates or standard errors. Ipopt: {convergence_msg}"
             )
-        for i, j in order_pairs:
-            if p_opt[i] > p_opt[j] - 1e-4:
-                warnings.warn(
-                    f"'{self.param_names[i]}' <= '{self.param_names[j]}' is "
-                    "binding: the data do not support this inner nest, and "
-                    "the standard errors are not valid"
-                )
-        return self._fit_result(p_opt, converged, convergence_msg)
+        tied = [(i, j) for i, j in order_pairs if p_opt[i] > p_opt[j] - 1e-4]
+        return self._fit_result(
+            p_opt, converged, convergence_msg, lbx, ubx, tied
+        )
 
     def fit_null(self):
         """

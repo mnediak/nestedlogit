@@ -13,10 +13,17 @@ class ModelResults:
         converged,
         convergence_msg,
         undetermined=(),
+        at_bound={},
+        tied=(),
+        fixed=(),
     ):
         """
         undetermined: names of the parameters that the data do not determine.
-            Their standard errors are NaN.
+        at_bound: dict, each entry is (param_name: the bound that holds it).
+        fixed: names of the parameters whose two bounds are equal.
+            All of these have NaN standard errors.
+        tied: (inner, outer) pairs of nest parameters that nest order makes
+            equal. Their standard errors treat each pair as one parameter.
         """
         self.model = model
         self.params = params
@@ -24,6 +31,9 @@ class ModelResults:
         self.converged = converged
         self.convergence_msg = convergence_msg
         self.undetermined = list(undetermined)
+        self.at_bound = dict(at_bound)
+        self.tied = list(tied)
+        self.fixed = list(fixed)
 
         self.llf = model.loglike(params)
         self.nobs = model.nobs
@@ -131,6 +141,15 @@ class ModelResults:
                 "WARNING: the data do not determine these parameters: "
                 f"{', '.join(self.undetermined)}.\nDo not use their values. "
                 "The log-likelihood and the other estimates are still valid."
+            )
+        for inner, outer in self.tied:
+            toret.append(f"{inner} and {outer} are treated as one parameter.")
+        held = [f"{k} (at a bound, {v:g})" for k, v in self.at_bound.items()]
+        held += [f"{name} (fixed)" for name in self.fixed]
+        if held:
+            toret.append(
+                f"No standard error: {', '.join(held)}.\n"
+                "The other standard errors take these values as given."
             )
         if self.null_results is None:
             toret.append(
