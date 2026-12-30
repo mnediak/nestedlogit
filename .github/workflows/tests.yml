@@ -18,7 +18,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.9", "3.13", "3.14"]
+        exclude:
+          - os: ubuntu-latest
+            python: "3.9"
         include:
+          # the last Ubuntu for which GitHub offers Python 3.9
+          - os: ubuntu-24.04
+            python: "3.9"
           # the oldest versions that setup.py allows
           - os: ubuntu-latest
             python: "3.11"

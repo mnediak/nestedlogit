@@ -1,4 +1,5 @@
 import shutil
+import sys
 
 import numpy as np
 import pandas as pd
@@ -24,9 +25,9 @@ endog = pd.DataFrame(
     columns=all_classes,
 )
 
-# compiled code is faster, but needs gcc
+# compiled code is faster, but needs gcc and does not work with it on Windows
 casadi_function_opts = {}
-if shutil.which("gcc"):
+if sys.platform != "win32" and shutil.which("gcc"):
     casadi_function_opts = {
         "jit": True,
         "compiler": "shell",
