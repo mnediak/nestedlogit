@@ -84,7 +84,7 @@ class ModelResults:
             self.llr_pvalue = scipy.stats.chi2.sf(self.llr, df)
         self.prsquared = 1 - self.llf / self.llnull
 
-    def use_nest_test(self, ipopt_options={}):
+    def use_nest_test(self, ipopt_options={}, verbose=False):
         """
         Likelihood-ratio test of ordinary logit (every nest parameter is 1)
         against this model. Sets no_nest_results, nest_llr, nest_llr_df and
@@ -107,7 +107,7 @@ class ModelResults:
         if df == 0:
             raise ValueError("The data determine no nest parameter to test")
         restricted = self.model.fit_no_nests(
-            self.params, *self.bounds, ipopt_options
+            self.params, *self.bounds, ipopt_options, verbose
         )
         self.no_nest_results = restricted
         self.nest_llr = max(2 * (self.llf - restricted.llf), 0.0)
@@ -121,6 +121,33 @@ class ModelResults:
         lower = self.params - q * self.bse
         upper = self.params + q * self.bse
         return np.hstack((lower[:, None], upper[:, None]))
+
+    @property
+    def estimates(self):
+        """
+        DataFrame with a row for each parameter, unrounded: value, std_err, z,
+        p_value and the 95% confidence limits, lower and upper. NaN where
+        there is no standard error; summary() says why.
+        """
+        limits = self.conf_int()
+        return pd.DataFrame(
+            {
+                "value": self.params,
+                "std_err": self.bse,
+                "z": self.tvalues,
+                "p_value": self.pvalues,
+                "lower": limits[:, 0],
+                "upper": limits[:, 1],
+            },
+            index=pd.Index(self.model.param_names, name="parameter"),
+        )
+
+    def predict(self, exog, which="mean", total_counts=None):
+        """Same as model.predict, with the estimated parameters."""
+        return self.model.predict(self.params, exog, which, total_counts)
+
+    def __repr__(self):
+        return self.summary()
 
     def summary(self, alpha=0.05):
         model_name = self.model.__class__.__name__

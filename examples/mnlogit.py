@@ -51,8 +51,8 @@ nmodel = nestedlogit.NestedLogitModel(
     },
     casadi_function_opts=casadi_function_opts,
 )
-res = nmodel.fit(ipopt_options={"print_level": 2})
-res.use_fit_null(ipopt_options={"print_level": 0})
+res = nmodel.fit()
+res.use_fit_null()
 
 print("nestedlogit.NestedLogitModel:")
 print(res.summary())

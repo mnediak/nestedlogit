@@ -17,7 +17,7 @@ setup(
         "scipy>=1.11.1",
     ],
     extras_require={
-        "test": ["pytest", "statsmodels>=0.14"],
+        "test": ["jinja2", "openpyxl", "pytest", "statsmodels>=0.14"],
         "examples": ["scikit-learn>=1.3", "statsmodels>=0.14"],
     },
 )

@@ -11,5 +11,9 @@ Run `pip install ".[test]"` and then `python -m pytest`.
 GitHub runs them on Windows, macOS and Linux after every push. The results are on
 the Actions page of the repository.
 
+### How to use it
+[Reading the results](docs/reading-results.md) explains the output, and how to
+export it and predict with it.
+
 ### How to run the examples
 Run `pip install ".[examples]"` and then `python examples/mnlogit.py`.

@@ -87,13 +87,13 @@ print("nop available:")
 model = init_model(
     endog, exog, vary_price_sens=False, include_intercept_a=True
 )
-res = model.fit(ipopt_options={"print_level": 5})
-res.use_fit_null(ipopt_options={"print_level": 3})
+res = model.fit()
+res.use_fit_null()
 print(res.summary())
 
 model = init_model(endog, exog, vary_price_sens=True, include_intercept_a=True)
-res = model.fit(ipopt_options={"print_level": 5})
-res.use_fit_null(ipopt_options={"print_level": 3})
+res = model.fit()
+res.use_fit_null()
 print(res.summary())
 
 # estimate from purchases only: no-purchase is neither available nor counted
@@ -104,13 +104,13 @@ print("nop not available")
 model = init_model(
     endog, exog, vary_price_sens=False, include_intercept_a=False
 )
-res = model.fit(ipopt_options={"print_level": 5})
-res.use_fit_null(ipopt_options={"print_level": 3})
+res = model.fit()
+res.use_fit_null()
 print(res.summary())
 
 model = init_model(
     endog, exog, vary_price_sens=True, include_intercept_a=False
 )
-res = model.fit(ipopt_options={"print_level": 5})
-res.use_fit_null(ipopt_options={"print_level": 3})
+res = model.fit()
+res.use_fit_null()
 print(res.summary())

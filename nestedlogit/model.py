@@ -302,11 +302,20 @@ class ModelBase:
             )
             raise ValueError("\n".join(messages))
 
-    def fit(self, start_params, lbx, ubx, ipopt_options={}, order_pairs=()):
+    def fit(
+        self,
+        start_params,
+        lbx,
+        ubx,
+        ipopt_options={},
+        order_pairs=(),
+        verbose=False,
+    ):
         """
         lbx is lower bounds on parameters, ubx is upper bounds.
         order_pairs: (i, j) pairs, each requiring params[i] <= params[j].
         ipopt_options: see https://coin-or.github.io/Ipopt/OPTIONS.html
+        verbose: show the progress of the optimizer.
         """
         start_params = self.params_arr(start_params)
         lbx = self.params_arr(lbx, self.default_lbx)
@@ -319,6 +328,7 @@ class ModelBase:
             ubx,
             order_pairs,
             ipopt_options,
+            verbose,
         )
         if not converged:
             warnings.warn(
@@ -1059,15 +1069,30 @@ class NestedLogitModel(ModelBase):
         ubx={},
         ipopt_options={},
         enforce_nest_order=True,
+        verbose=False,
     ):
         """
+        start_params, lbx, ubx: dicts of start values, lower and upper bounds.
+            Parameters that are left out get the defaults.
+        ipopt_options: see https://coin-or.github.io/Ipopt/OPTIONS.html
         enforce_nest_order: require the lambda of a nest to be no larger than
             the lambda of the nest that contains it.
+        verbose: show the progress of the optimizer. Otherwise nothing is
+            printed; problems are still reported as warnings.
         """
         pairs = self.nest_order_pairs() if enforce_nest_order else []
-        return super().fit(start_params, lbx, ubx, ipopt_options, pairs)
+        return super().fit(
+            start_params, lbx, ubx, ipopt_options, pairs, verbose
+        )
 
-    def fit_no_nests(self, start_params={}, lbx={}, ubx={}, ipopt_options={}):
+    def fit_no_nests(
+        self,
+        start_params={},
+        lbx={},
+        ubx={},
+        ipopt_options={},
+        verbose=False,
+    ):
         """Fit with every nest parameter fixed at 1: ordinary logit."""
         start, lbx, ubx = [
             self.params_arr(values, default).copy()
@@ -1079,7 +1104,7 @@ class NestedLogitModel(ModelBase):
         ]
         for values in (start, lbx, ubx):
             values[len(self.coefs_l) :] = 1.0
-        return super().fit(start, lbx, ubx, ipopt_options)
+        return super().fit(start, lbx, ubx, ipopt_options, verbose=verbose)
 
     def _column_ranges(self, names):
         """Dict, each entry is (data_name: (min, max)). NaN if any is NaN."""

@@ -51,10 +51,17 @@ class _Callback(ad.Callback):
         return [ad.DM(sp, np.zeros(sp.nnz())) for sp in self.outputs]
 
 
-def maximize(model, start, lbx, ubx, order_pairs=(), ipopt_options={}):
+# print nothing, not even the banner
+SILENT = {"print_level": 0, "sb": "yes"}
+
+
+def maximize(
+    model, start, lbx, ubx, order_pairs=(), ipopt_options={}, verbose=False
+):
     """
     Maximizes model.loglike with the Ipopt that is part of CasADi, subject to
-    params[i] <= params[j] for each (i, j) in order_pairs.
+    params[i] <= params[j] for each (i, j) in order_pairs. Prints nothing
+    unless verbose is True or ipopt_options asks for output.
 
     Returns (params, converged, message).
     """
@@ -102,7 +109,7 @@ def maximize(model, start, lbx, ubx, order_pairs=(), ipopt_options={}):
         "ipopt",
         problem,
         {
-            "ipopt": dict(ipopt_options),
+            "ipopt": {**({} if verbose else SILENT), **ipopt_options},
             "print_time": False,
             "no_nlp_grad": True,
             "grad_f": grad_f,
