@@ -92,3 +92,22 @@ def invert_information(info, scale, shift=None, groups=None):
     inverse[~determined] = np.nan
     inverse[:, ~determined] = np.nan
     return inverse, determined, int((~flat).sum())
+
+
+def nearly_same(a, b):
+    """
+    Whether one slip in typing turns a into b: a letter that is missing,
+    extra or wrong, two that are swapped, or capitals. The first letter must
+    be the same, because it is often meant: hinc and tinc, cost and bcost.
+    Names of 3 letters or fewer are too short to tell.
+    """
+    a, b = sorted((a.lower(), b.lower()), key=len)
+    if a == b:
+        return True
+    if len(b) < 4 or len(b) - len(a) > 1 or a[:1] != b[:1]:
+        return False
+    i = next((i for i, c in enumerate(a) if c != b[i]), len(a))
+    if len(a) < len(b):
+        return a[i:] == b[i + 1 :]
+    swapped = a[i : i + 2] == b[i : i + 2][::-1] and a[i + 2 :] == b[i + 2 :]
+    return a[i + 1 :] == b[i + 1 :] or swapped

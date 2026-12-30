@@ -15,6 +15,9 @@ the Actions page of the repository.
 [Preparing the data](docs/preparing-data.md) shows which tables work, and how to
 convert the others.
 
+[Writing a model](docs/writing-models.md) shows how the equations of a lecture
+become code.
+
 [Reading the results](docs/reading-results.md) explains the output, and how to
 export it and predict with it.
 

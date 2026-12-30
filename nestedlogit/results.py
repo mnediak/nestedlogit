@@ -150,7 +150,9 @@ class ModelResults:
         return self.summary()
 
     def summary(self, alpha=0.05):
-        model_name = self.model.__class__.__name__
+        model_name = getattr(
+            self.model, "title", self.model.__class__.__name__
+        )
         toret = [model_name + " Model Results"]
         toret.append("-" * len(toret[0]))
 

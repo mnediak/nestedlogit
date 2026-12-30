@@ -26,7 +26,11 @@ def lines(text):
 
 def test_pages_are_found():
     names = {page.name for page in PAGES}
-    assert {"preparing-data.md", "reading-results.md"} <= names
+    assert names >= {
+        "preparing-data.md",
+        "reading-results.md",
+        "writing-models.md",
+    }
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda page: page.name)
