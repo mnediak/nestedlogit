@@ -16,8 +16,10 @@ X, y = make_classification(
     n_classes=nc,
     random_state=2,
 )
-# C=np.inf means no penalty
-model = LogisticRegression(C=np.inf, fit_intercept=False)
+# No penalty: alpha=0, or C=np.inf in scikit-learn before 1.10
+has_alpha = "alpha" in LogisticRegression().get_params()
+no_penalty = {"alpha": 0} if has_alpha else {"C": np.inf}
+model = LogisticRegression(**no_penalty, fit_intercept=False)
 model.fit(X, y)
 print("model.coef_:")
 print(model.coef_)
