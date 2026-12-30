@@ -125,7 +125,7 @@ class SimpleModelData(AbstractModelData):
 
 class IndexedModelData(AbstractModelData):
     """
-    Here,
+    Data that repeat the same rows many times, stored once in tables. Here,
     actual_data = concatenate(
         [
             tables[table_name].iloc[data_inds[table_name], :]
@@ -137,67 +137,93 @@ class IndexedModelData(AbstractModelData):
 
     def __init__(self, data_inds, tables, max_rows=None):
         """
-        Note that tables, as passed in, needs to be a dict-like with values
-        that can be passed into to_dataframe.
-
-        data_inds will be passed through yx_to_dataframe.
+        - data_inds: passed through yx_to_dataframe. One row per observation
+          and one column per table, containing row positions in that table,
+          from 0.
+        - tables: dict-like, each entry is (table_name: table), where table
+          can be passed into to_dataframe. All columns must be numbers, and
+          no two tables can have a column of the same name.
         """
         self.data_inds = yx_to_dataframe(data_inds)
         if not self.data_inds.size:
             raise ValueError("data_inds is empty")
-        tables_dict = dict(tables)
+        tables = {str(name): table for name, table in dict(tables).items()}
         self.tables = []
-        for table_name in self.data_inds.columns:
-            if table_name not in tables_dict:
+        self.table_values = []
+        for table_name, col in self.data_inds.items():
+            if table_name not in tables:
                 raise ValueError(f"Missing '{table_name}' in tables")
-            df = to_dataframe(tables_dict[table_name])
+            df = to_dataframe(tables[table_name])
+            self._check_positions(table_name, col, len(df))
             self.tables.append(df)
-            col = self.data_inds[table_name]
-            if np.min(col) < -df.shape[0] or np.max(col) >= df.shape[0]:
-                msg = f"Out of bounds indices in data_inds[{table_name}]"
-                raise ValueError(msg)
+            self.table_values.append(self._table_array(table_name, df))
+        self.positions = self.data_inds.to_numpy(dtype=np.int64)
 
         table_widths = [df.shape[1] for df in self.tables]
         self.colinds = np.cumsum([0] + table_widths)
 
         self.nobs = len(self.data_inds)
-        self.shape = (self.nobs, self.colinds[-1])
+        self.shape = (self.nobs, int(self.colinds[-1]))
         self.columns = [c for df in self.tables for c in df.columns]
+        repeated = [c for c, n in Counter(self.columns).items() if n > 1]
+        if repeated:
+            raise ValueError(
+                f"More than one table has a column named {repeated}. Rename "
+                "them, for example with DataFrame.add_prefix"
+            )
         if max_rows is None:
             max_rows = self.nobs
         self.max_rows = max_rows
 
         self.scratch = np.empty((self.max_rows, self.shape[1]))
 
+    @staticmethod
+    def _check_positions(table_name, col, nrows):
+        """
+        Raises ValueError unless col contains row positions of the table. A
+        negative one is refused, because pandas uses -1 for "no match".
+        """
+        if not pd.api.types.is_integer_dtype(col) or col.isna().any():
+            raise ValueError(
+                f"data_inds['{table_name}'] must contain whole numbers only, "
+                "the row positions in the table"
+            )
+        bad = np.flatnonzero((col < 0) | (col >= nrows))
+        if len(bad):
+            raise ValueError(
+                f"data_inds['{table_name}'] must be from 0 to {nrows - 1}, "
+                f"but is {col.iloc[bad[0]]} in row {bad[0]} ({len(bad)} "
+                "row(s) in total)"
+            )
+
+    @staticmethod
+    def _table_array(table_name, df):
+        try:
+            return to_float_array(df)
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                f"Table '{table_name}' has a column that is not numeric. "
+                f"Leave it out ({error})"
+            ) from error
+
     def get_data(self, start, stop):
-        for i in range(len(self.tables)):
-            df = self.tables[i]
-            table_name = self.endog_inds.columns[i]
-            self.scratch[
-                : stop - start,
-                self.colinds[i] : self.colinds[i + 1],
-            ] = df.iloc[self.endog_inds[table_name].iloc[start:stop]]
-        return self.scratch[: stop - start, :]
+        out = self.scratch[: stop - start, :]
+        for i, values in enumerate(self.table_values):
+            out[:, self.colinds[i] : self.colinds[i + 1]] = values[
+                self.positions[start:stop, i]
+            ]
+        return out
 
     def subdata(self, colnames):
-        col_to_i = self._col_to_i()
-        colnames_l = self._sorted_colnames(colnames, col_to_i)
+        colnames_l = self._sorted_colnames(colnames)
         if self.columns == colnames_l:
             return self
-        data_inds = []
-        tables = {}
-        ti = -1
-        for c in colnames_l:
-            ci = col_to_i[c]
-            old_ti = ti
-            while ci >= self.colinds[ti + 1]:
-                ti += 1
-            table_name = self.data_inds.columns[ti]
-            if ti != old_ti:
-                data_inds.append(self.data_inds.iloc[:, ti])
-                tables[table_name] = []
-            tables[table_name].append(self.tables[ti][c])
+        wanted = set(colnames_l)
+        tables = {
+            name: df.loc[:, [c in wanted for c in df.columns]]
+            for name, df in zip(self.data_inds.columns, self.tables)
+            if wanted.intersection(df.columns)
+        }
         return IndexedModelData(
-            pd.concat(data_inds, axis=1, copy=False),
-            {t: pd.concat(l, axis=1, copy=False) for t, l in tables.items()},
+            self.data_inds[list(tables)], tables, self.max_rows
         )
