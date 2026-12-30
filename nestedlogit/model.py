@@ -520,6 +520,14 @@ class NestedLogitModel(ModelBase):
                 "\n".join(missing)
                 + f"\nThe columns are {self._columns_text(columns)}"
             )
+        choices = [
+            f"'{name}' has the choices of '{self.classes_r[name]}', so it "
+            f"can't also be used for {user}"
+            for user, name in uses[len(self.classes) :]
+            if name in self.classes_r
+        ]
+        if choices:
+            raise ValueError("\n".join(choices))
         if len(self.classes_r) < len(self.classes):
             names = list(self.classes.values())
             repeated = [n for n in self.classes_r if names.count(n) > 1]
@@ -749,7 +757,7 @@ class NestedLogitModel(ModelBase):
                 [pattern(self.coefs_l[i][1][None]) for i in constants]
                 + [np.ones(len(offered))]
             )
-            reserved = {*self.endog_names, *self.availability_vars.values()}
+            reserved = set(self.availability_vars.values())
             for name, mean, variance in zip(names, means, squares):
                 users = [
                     (k, pattern(spec[name]))
