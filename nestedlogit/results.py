@@ -27,6 +27,9 @@ class ModelResults:
         tied: (inner, outer) pairs of nest parameters that nest order makes
             equal. Their standard errors treat each pair as one parameter.
         bounds: (lbx, ubx) arrays used in the fit.
+        nobs is the number of rows. num_choices is the number of choices, used
+        in bic and df_resid.
+
         num_estimated: number of parameters that the data determine, used in
             aic, bic and the degrees of freedom. Fixed ones don't count, and
             four constants of which only the differences matter count as
@@ -53,7 +56,7 @@ class ModelResults:
         if num_estimated is None:
             num_estimated = self.num_params
         self.num_estimated = num_estimated
-        self.df_resid = self.nobs - num_estimated
+        self.df_resid = self.num_choices - num_estimated
         self.aic = 2 * (num_estimated - self.llf)
         self.bic = num_estimated * np.log(self.num_choices) - 2 * self.llf
 
@@ -126,12 +129,14 @@ class ModelResults:
 
         info_list = [
             ("Model:", model_name),
-            ("No. Observations:", self.nobs),
-            ("Df Residuals:", self.df_resid),
+            ("No. Choices:", f"{self.num_choices:.12g}"),
+            ("Df Residuals:", f"{self.df_resid:.12g}"),
             ("Df Model:", self.num_estimated),
             ("Converged:", "Yes" if self.converged else "No"),
             ("Log-Likelihood:", "%8.5g" % self.llf),
         ]
+        if self.nobs != self.num_choices:
+            info_list.insert(1, ("No. Rows:", self.nobs))
         if self.null_results is not None:
             null_res_info = [
                 ("Pseudo R-squ.:", "%#6.4g" % self.prsquared),

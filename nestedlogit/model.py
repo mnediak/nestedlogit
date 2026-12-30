@@ -31,7 +31,10 @@ class ModelBase:
         self.data_name_to_i = {
             self.data_names[i]: i for i in range(len(self.data_names))
         }
-        self.df_resid = self.nobs - self.num_params
+
+    @property
+    def df_resid(self):
+        return self.num_choices - self.num_params
 
     @cached_property
     def num_choices(self):
