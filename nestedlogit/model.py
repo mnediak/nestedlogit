@@ -406,9 +406,11 @@ class NestedLogitModel(ModelBase):
             **{coef_name: 0 for coef_name, _ in self.coefs_l},
             **{nparam_name: 1 for nparam_name in self.nest_params},
         }
+        self._check_columns(list(data.columns))
+        # other columns may be anything, such as text
+        data = data.subdata([*self.endog_names, *self.exog_names])
         super().__init__(data, default_params_dict, casadi_function_opts)
 
-        self._check_columns()
         self._check_complete({name: set() for name in self.endog_names})
         self._check_counts()
         self._check_availability()
@@ -477,7 +479,7 @@ class NestedLogitModel(ModelBase):
         if messages:
             raise ValueError("\n".join(messages))
 
-    def _check_columns(self):
+    def _check_columns(self, columns):
         """
         Raises ValueError if the data lack a column that the model needs, or
         if two classes take their counts from the same column.
@@ -497,14 +499,14 @@ class NestedLogitModel(ModelBase):
             for cls, name in self.availability_vars.items()
         ]
         missing = [
-            f"No column for {user}: {name_hint(name, self.data_names)}"
+            f"No column for {user}: {name_hint(name, columns)}"
             for user, name in uses
-            if name not in self.data_name_to_i
+            if name not in columns
         ]
         if missing:
             raise ValueError(
                 "\n".join(missing)
-                + f"\nThe columns are {self._columns_text()}"
+                + f"\nThe columns are {self._columns_text(columns)}"
             )
         if len(self.classes_r) < len(self.classes):
             names = list(self.classes.values())
@@ -514,8 +516,9 @@ class NestedLogitModel(ModelBase):
                 "is used more than once"
             )
 
-    def _columns_text(self, limit=20):
-        names = [repr(n) for n in self.data_names]
+    @staticmethod
+    def _columns_text(columns, limit=20):
+        names = [repr(n) for n in columns]
         more = len(names) - limit
         end = f" and {more} more" if more > 0 else ""
         return ", ".join(names[:limit]) + end

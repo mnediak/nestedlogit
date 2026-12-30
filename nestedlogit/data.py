@@ -53,8 +53,23 @@ def yx_to_dataframe(data):
 
 
 def to_float_array(data):
-    """Returns data as a float ndarray, with None and pd.NA as NaN."""
-    return pd.DataFrame(data).to_numpy(dtype=np.float64, na_value=np.nan)
+    """
+    Returns data as a float ndarray, with None and pd.NA as NaN. Raises
+    ValueError naming the columns that are not numbers.
+    """
+    df = pd.DataFrame(data)
+    try:
+        return df.to_numpy(dtype=np.float64, na_value=np.nan)
+    except (TypeError, ValueError):
+        messages = []
+        for i, name in enumerate(df.columns):
+            try:
+                df.iloc[:, [i]].to_numpy(dtype=np.float64, na_value=np.nan)
+            except (TypeError, ValueError) as error:
+                messages.append(f"Column '{name}' must be numbers: {error}")
+        if not messages:
+            raise
+        raise ValueError("\n".join(messages)) from None
 
 
 class AbstractModelData(abc.ABC):
