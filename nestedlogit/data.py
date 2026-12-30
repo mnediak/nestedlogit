@@ -3,16 +3,20 @@ import numpy as np
 import pandas as pd
 
 
+def column_names(df):
+    """Column names of df as strings, joining the levels of a MultiIndex."""
+    if isinstance(df.columns, pd.MultiIndex):
+        return ["_".join(filter(None, map(str, c))) for c in df.columns]
+    return list(map(str, df.columns))
+
+
 def to_dataframe(data):
     """Sets df = pd.DataFrame(data), and then cleans up df.columns so it
     is a list of unique strings (instead of a MultiIndex, being a generator,
     containing ints or something else, or having duplicate column names).
     """
     df = pd.DataFrame(data)
-    if isinstance(df.columns, pd.MultiIndex):
-        cols = ["_".join(filter(None, map(str, c))) for c in df.columns]
-    else:
-        cols = list(map(str, df.columns))
+    cols = column_names(df)
     counts = {c: (n, 0) for c, n in zip(*np.unique(cols, return_counts=True))}
     for i in range(len(cols)):
         c = cols[i]

@@ -1,4 +1,5 @@
 import casadi as ad
+from collections.abc import Mapping
 import cyipopt
 from functools import cached_property
 import numpy as np
@@ -6,7 +7,7 @@ import pandas as pd
 import scipy
 import warnings
 
-from .data import to_float_array
+from .data import column_names, to_float_array
 from .util import random_multinomial
 from .nestspec import NestSpec
 from .results import ModelResults
@@ -287,6 +288,7 @@ class NestedLogitModel(ModelBase):
             n for _, v in self.coefs_l for n in v if n is not None
         ]
         self.exog_names.extend(self.availability_vars.values())
+        self.exog_names = list(dict.fromkeys(self.exog_names))
         self.endog_names = list(self.classes_r)
 
         default_params_dict = {
@@ -517,15 +519,60 @@ class NestedLogitModel(ModelBase):
             [endog_name for endog_name, _ in dout],
         )
 
+    def _exog_array(self, exog):
+        """
+        Returns exog as a float ndarray with columns in exog_names order.
+        A DataFrame or dict is matched by name; extra columns are ignored.
+        Anything else has no names, so must already be in that order.
+        """
+        if not isinstance(exog, (pd.DataFrame, Mapping)):
+            exog = to_float_array(exog)
+            if exog.shape[1] != len(self.exog_names):
+                raise ValueError(
+                    f"exog has {exog.shape[1]} column(s) but the model needs "
+                    f"{len(self.exog_names)}, in this order: "
+                    f"{self.exog_names}"
+                )
+            return exog
+        df = pd.DataFrame(exog)
+        names = column_names(df)
+        missing = [n for n in self.exog_names if n not in names]
+        if missing:
+            raise ValueError(
+                f"exog has no column named {missing}. Rename the columns, or "
+                "pass a NumPy array with the columns in exog_names order"
+            )
+        repeated = [n for n in self.exog_names if names.count(n) > 1]
+        if repeated:
+            raise ValueError(f"exog has more than one column named {repeated}")
+        cols = [names.index(n) for n in self.exog_names]
+        return to_float_array(df.iloc[:, cols])
+
+    @staticmethod
+    def _total_counts_array(total_counts, nrows):
+        """One count per row; None means 1, and a single number is repeated."""
+        if total_counts is None:
+            total_counts = 1
+        total_counts = np.asarray(total_counts)
+        if total_counts.size == 1:
+            return np.full(nrows, total_counts.item())
+        if total_counts.size != nrows:
+            raise ValueError(
+                f"total_counts has {total_counts.size} values but exog has "
+                f"{nrows} row(s)"
+            )
+        return total_counts.reshape(nrows)
+
     def predict(self, params, exog, which="mean", total_counts=None):
         """
+        exog: DataFrame or dict containing the columns in exog_names, in any
+            order, or an ndarray with exactly those columns in that order.
+        total_counts: number of choices in each row (default 1).
+
         Note: column names of output are given by endog_out_colnames.
         """
-        exog = to_float_array(exog)
-        if total_counts is None:
-            total_counts = np.broadcast_to(1.0, exog.shape[0])
-        total_counts = total_counts.squeeze()
-        assert total_counts.shape == (exog.shape[0],)
+        exog = self._exog_array(exog)
+        total_counts = self._total_counts_array(total_counts, exog.shape[0])
         params = self.params_arr(params)
         total_counts = total_counts[:, None]
         probs_func, columns = self._probs_casadi
@@ -540,18 +587,22 @@ class NestedLogitModel(ModelBase):
 
     def generate_endog(self, bitgen, params, exog, total_counts=None):
         """
-        bitgen is an np.Generator.
+        bitgen is an np.Generator. See predict for exog and total_counts.
 
         Note: column names of output are given by endog_out_colnames.
         """
-        exog = np.asarray(exog)
-        if total_counts is None:
-            total_counts = np.broadcast_to(1.0, exog.shape[0])
-        total_counts = total_counts.squeeze()
-        probs = np.asarray(self.predict(params, exog))
-        probs /= np.sum(probs, axis=1)[:, None] + 1e-14
-        # TODO: numerical stability
-        res = random_multinomial(bitgen, total_counts, probs, exog.shape[0])
+        probs = self.predict(params, exog).to_numpy()
+        nrows = len(probs)
+        bad = np.flatnonzero(~(probs.sum(axis=1) > 0.5))
+        if len(bad):
+            raise ValueError(
+                f"Cannot simulate {len(bad)} row(s), first row {bad[0]}: a "
+                "needed value is missing or no alternative is available"
+            )
+        total_counts = self._total_counts_array(total_counts, nrows)
+        if not ((total_counts >= 0) & (total_counts % 1 == 0)).all():
+            raise ValueError("total_counts must be whole numbers, 0 or more")
+        res = random_multinomial(bitgen, total_counts, probs, nrows)
         return pd.DataFrame(res, columns=self._probs_casadi[1])
 
     def nest_order_pairs(self):
