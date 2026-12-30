@@ -80,6 +80,23 @@ class ModelBase:
                 pass
         return params_arr
 
+    def _full_params_arr(self, params):
+        """
+        Like params_arr, but a dict must have every parameter. Defaults suit
+        start values and bounds, not values that are used as they are.
+        """
+        if hasattr(params, "keys"):
+            given = set(params.keys())
+            missing = [n for n in self.param_names if n not in given]
+            if missing:
+                # a misspelt name is the likelier cause, so report it first
+                self.params_arr(params)
+                raise ValueError(
+                    f"No value for the parameter(s) {missing}. Give every "
+                    f"one of {self.param_names}, or pass result.params"
+                )
+        return self.params_arr(params)
+
     def params_dict(self, params):
         return {self.param_names[i]: params[i] for i in range(self.num_params)}
 
@@ -112,7 +129,7 @@ class ModelBase:
         """
         Assumption: f output is column vector or scalar
         """
-        params = self.params_arr(params)
+        params = self._full_params_arr(params)
         if out is None:
             out = np.zeros(f.size_out(0)).squeeze()
         else:
@@ -766,6 +783,18 @@ class NestedLogitModel(ModelBase):
         cols = [names.index(n) for n in self.exog_names]
         return to_float_array(df.iloc[:, cols]), df.index
 
+    def _prediction_params(self, params):
+        """params as an ndarray. Raises ValueError if a lambda is not > 0."""
+        params = self._full_params_arr(params)
+        first = len(self.coefs_l)
+        for name, value in zip(self.param_names[first:], params[first:]):
+            if not value > 0:
+                raise ValueError(
+                    f"The nest parameter '{name}' must be above 0, but is "
+                    f"{value:g}"
+                )
+        return params
+
     def _check_exog_availability(self, exog):
         """
         exog: ndarray from _exog_array.
@@ -810,6 +839,7 @@ class NestedLogitModel(ModelBase):
 
     def predict(self, params, exog, which="mean", total_counts=None):
         """
+        params: result.params, or a dict with a value for every parameter.
         exog: DataFrame or dict containing the columns in exog_names, in any
             order, or an ndarray with exactly those columns in that order.
             Availability must be 0 or 1. Rows are numbered from 0 in errors.
@@ -823,7 +853,7 @@ class NestedLogitModel(ModelBase):
         total_counts = self._total_counts_array(
             total_counts, exog.shape[0], index
         )
-        params = self.params_arr(params)
+        params = self._prediction_params(params)
         total_counts = total_counts[:, None]
         probs_func, columns = self._probs_casadi
         probs = np.array(probs_func(params, exog.T)).T
@@ -841,8 +871,8 @@ class NestedLogitModel(ModelBase):
 
     def generate_endog(self, bitgen, params, exog, total_counts=None):
         """
-        bitgen is an np.Generator. See predict for exog, total_counts and the
-        row and column names of the result.
+        bitgen is an np.Generator. See predict for the other arguments, and
+        for the row and column names of the result.
         """
         mean = self.predict(params, exog)
         probs = mean.to_numpy()

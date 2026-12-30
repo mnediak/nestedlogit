@@ -108,14 +108,15 @@ def test_shared_attribute_is_needed_if_any_alternative_is_available(limited):
         build(limited, INCOME)
     limited.loc[row, ["train", "av_train"]] = 0.0
     limited.loc[row, ["air", "car"]] = [1.0, 0.0]
+    params = {**PARAMS, "income": 0.02}
     blank = build(limited, INCOME)
     full = build(limited.fillna({"hinc": 40.0}), INCOME)
-    assert blank.loglike(PARAMS) == pytest.approx(full.loglike(PARAMS))
+    assert blank.loglike(params) == pytest.approx(full.loglike(params))
     # masking the finished utility, not the value, gives NaN here
-    assert np.isfinite(blank.score(PARAMS)).all()
-    assert np.isfinite(blank.hessian(PARAMS)).all()
-    np.testing.assert_allclose(blank.score(PARAMS), full.score(PARAMS))
-    np.testing.assert_allclose(blank.hessian(PARAMS), full.hessian(PARAMS))
+    assert np.isfinite(blank.score(params)).all()
+    assert np.isfinite(blank.hessian(params)).all()
+    np.testing.assert_allclose(blank.score(params), full.score(params))
+    np.testing.assert_allclose(blank.hessian(params), full.hessian(params))
 
 
 def test_shared_attribute_is_needed_if_an_alternative_has_no_availability(
