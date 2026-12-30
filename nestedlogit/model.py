@@ -709,7 +709,8 @@ class NestedLogitModel(ModelBase):
 
     def _exog_array(self, exog):
         """
-        Returns exog as a float ndarray with columns in exog_names order.
+        Returns (values, index): a float ndarray with columns in exog_names
+        order, and the row labels of exog, or None if it has no labels.
         A DataFrame or dict is matched by name; extra columns are ignored.
         Anything else has no names, so must already be in that order.
         """
@@ -721,7 +722,7 @@ class NestedLogitModel(ModelBase):
                     f"{len(self.exog_names)}, in this order: "
                     f"{self.exog_names}"
                 )
-            return exog
+            return exog, None
         df = pd.DataFrame(exog)
         names = column_names(df)
         missing = [n for n in self.exog_names if n not in names]
@@ -734,7 +735,7 @@ class NestedLogitModel(ModelBase):
         if repeated:
             raise ValueError(f"exog has more than one column named {repeated}")
         cols = [names.index(n) for n in self.exog_names]
-        return to_float_array(df.iloc[:, cols])
+        return to_float_array(df.iloc[:, cols]), df.index
 
     def _check_exog_availability(self, exog):
         """
@@ -753,10 +754,21 @@ class NestedLogitModel(ModelBase):
                 )
 
     @staticmethod
-    def _total_counts_array(total_counts, nrows):
-        """One count per row; None means 1, and a single number is repeated."""
+    def _total_counts_array(total_counts, nrows, index=None):
+        """
+        One count per row; None means 1, and a single number is repeated.
+        index: row labels of exog. A Series must have the same ones.
+        """
         if total_counts is None:
             total_counts = 1
+        labels = getattr(total_counts, "index", None)
+        if isinstance(labels, pd.Index) and len(labels) == nrows:
+            if index is not None and not labels.equals(index):
+                raise ValueError(
+                    "total_counts and exog have different row labels. If "
+                    "their rows are in the same order, pass "
+                    "total_counts.to_numpy()"
+                )
         total_counts = np.asarray(total_counts)
         if total_counts.size == 1:
             return np.full(nrows, total_counts.item())
@@ -774,30 +786,37 @@ class NestedLogitModel(ModelBase):
             Availability must be 0 or 1. Rows are numbered from 0 in errors.
         total_counts: number of choices in each row (default 1).
 
-        Note: column names of output are given by endog_out_colnames.
+        Returns a DataFrame with the row labels of exog (from 0 for an
+        ndarray) and a column for each class, named as in endog_names.
         """
-        exog = self._exog_array(exog)
+        exog, index = self._exog_array(exog)
         self._check_exog_availability(exog)
-        total_counts = self._total_counts_array(total_counts, exog.shape[0])
+        total_counts = self._total_counts_array(
+            total_counts, exog.shape[0], index
+        )
         params = self.params_arr(params)
         total_counts = total_counts[:, None]
         probs_func, columns = self._probs_casadi
         probs = np.array(probs_func(params, exog.T)).T
         if which == "mean":
-            return pd.DataFrame(total_counts * probs, columns=columns)
+            return pd.DataFrame(
+                total_counts * probs, index=index, columns=columns
+            )
         elif which == "var":
             return pd.DataFrame(
-                total_counts * probs * (1 - probs), columns=columns
+                total_counts * probs * (1 - probs),
+                index=index,
+                columns=columns,
             )
         raise ValueError("which must be 'mean' or 'var'")
 
     def generate_endog(self, bitgen, params, exog, total_counts=None):
         """
-        bitgen is an np.Generator. See predict for exog and total_counts.
-
-        Note: column names of output are given by endog_out_colnames.
+        bitgen is an np.Generator. See predict for exog, total_counts and the
+        row and column names of the result.
         """
-        probs = self.predict(params, exog).to_numpy()
+        mean = self.predict(params, exog)
+        probs = mean.to_numpy()
         nrows = len(probs)
         bad = np.flatnonzero(~(probs.sum(axis=1) > 0.5))
         if len(bad):
@@ -805,11 +824,14 @@ class NestedLogitModel(ModelBase):
                 f"Cannot simulate {len(bad)} row(s), first row {bad[0]}: a "
                 "needed value is missing or no alternative is available"
             )
-        total_counts = self._total_counts_array(total_counts, nrows)
+        has_labels = isinstance(exog, (pd.DataFrame, Mapping))
+        total_counts = self._total_counts_array(
+            total_counts, nrows, mean.index if has_labels else None
+        )
         if not ((total_counts >= 0) & (total_counts % 1 == 0)).all():
             raise ValueError("total_counts must be whole numbers, 0 or more")
         res = random_multinomial(bitgen, total_counts, probs, nrows)
-        return pd.DataFrame(res, columns=self._probs_casadi[1])
+        return pd.DataFrame(res, index=mean.index, columns=mean.columns)
 
     def nest_order_pairs(self):
         """
