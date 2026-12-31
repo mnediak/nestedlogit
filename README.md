@@ -36,6 +36,15 @@ In a Jupyter notebook:
 Elsewhere, leave out the `%`. You need Python 3.9 or newer, but no git, compiler or
 separate Ipopt: the optimizer is the Ipopt that comes with CasADi.
 
+### Update
+
+Run this, restart the kernel, and check that `nl.__version__` is the newest number in the
+[list of changes](CHANGELOG.md):
+
+```text
+%pip install --force-reinstall --no-deps https://github.com/mnediak/nestedlogit/archive/refs/heads/master.zip
+```
+
 ## Learn
 
 The [guide](docs/README.md) starts with [a first model](docs/first-model.md) and needs no
@@ -92,6 +101,9 @@ Download this repository and run these in its folder:
 - Examples: `pip install ".[examples]"` and then `python examples/mnlogit.py`. They use the
   optional `"jit"` setting, which needs a compiler, if gcc is installed, except on Windows.
 - After a change to a description in the code: `python docs/make_reference.py`.
+- With every change that users should get: raise `__version__` in `nestedlogit/__init__.py`
+  and add it to `CHANGELOG.md`. If the number stays the same, `pip install` keeps the old
+  copy without saying so.
 
 ## Origin and licence
 

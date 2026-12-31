@@ -95,6 +95,18 @@ CASES = {
     "has the choices, so it can't be used to explain them": lambda: fit(
         air="a_air + b*choice"
     ),
+    "but subtracted in that of": lambda: fit(car="-b_cost*gc_car"),
+    "If you copied it from another one": lambda: fit(
+        bus="a_bus + b_cost*gc_train"
+    ),
+    "If it was forgotten": lambda: model(bus="a_bus").check(wide()),
+    "must be a dict": lambda: model(nests=[["train", "bus"]]),
+    "is the name of a nest": lambda: fit(nests={"bus": ["train", "car"]}),
+    "Give the nest a name that is not an alternative": lambda: model(
+        nests={"bus": ["bus", "train"]}
+    ),
+    "has only one member": lambda: model(nests={"fly": ["air"]}),
+    "contains every alternative": lambda: model(nests={"n": [*UTILITIES]}),
     "No data of this kind can determine": lambda: model(**CONSTANT).check(
         wide()
     ),
@@ -110,6 +122,18 @@ CASES = {
     "No standard error": lambda: print(
         fit(options={"lbx": {"b_cost": -1}, "ubx": {"b_cost": -1}})
     ),
+    "belongs to the results, not to the model": lambda: model().predict,
+    "yet. Call result.": lambda: fit().prsquared,
+    "The model does not use the new column": lambda: fit().predict(
+        wide(gc_trian=50)
+    ),
+    "which the model does not use, so the answer is the same": lambda: (
+        fit().predict(wide(invc_train=50))
+    ),
+    "so the surplus is 0": lambda: fit().consumer_surplus(wide(), "b_cost"),
+    "needs a list with a value for each row": lambda: fit().predict(
+        {"gc_air": 70}
+    ),
     "The table has no column named": lambda: fit().predict(
         wide().drop(columns="gc_air")
     ),
@@ -122,6 +146,7 @@ CASES = {
     "is always 0 or 1": lambda: fit(
         wide(rich=wide()["hinc"].gt(40) * 1), air="a_air + b*rich"
     ).elasticities("rich"),
+    "is 0 in every row": lambda: fit().elasticities("ttme_car"),
     "a variable that only one alternative has": lambda: fit(
         air="a_air + b*hinc", train="a_train + c*hinc"
     ).diversion("hinc"),
@@ -150,7 +175,7 @@ def test_message(message):
         warnings.simplefilter("always")
         try:
             CASES[message]()
-        except ValueError as error:
+        except (AttributeError, ValueError) as error:
             print(error)
     given = [printed.getvalue(), *(str(w.message) for w in caught)]
     assert message in " ".join(" ".join(given).split())

@@ -20,6 +20,9 @@ SOURCE = re.compile(
     r"https://raw\.githubusercontent\.com/cran/\w+/[\d.-]+/data/\w+\.rda"
 )
 
+COLAB = "https://colab.research.google.com/github/mnediak/nestedlogit/"
+PACKAGE = "https://github.com/mnediak/nestedlogit/archive/refs/heads/master.zip"
+
 
 def lines(text):
     return [line.rstrip() for line in text.rstrip().split("\n")]
@@ -43,6 +46,15 @@ def test_data_have_a_fixed_version_and_checksum(name):
     assert len(urls) == 1
     assert SOURCE.fullmatch(urls[0])
     assert len(re.findall(r'known_hash="sha256:[0-9a-f]{64}"', code)) == 1
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_can_be_opened_and_installed_in_colab(name):
+    """The first cell of code installs the package with what they need."""
+    text = (NOTEBOOKS / f"{name}.ipynb").read_text(encoding="utf-8")
+    assert f"{COLAB}blob/master/notebooks/{name}.ipynb" in text
+    install, _ = cells(name)[0][0].split("\n", 2)[1:]
+    assert install == f'# %pip install "nestedlogit[notebooks] @ {PACKAGE}"'
 
 
 def test_no_data_in_the_repository():

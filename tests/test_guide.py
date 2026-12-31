@@ -8,6 +8,10 @@ import warnings
 
 import pytest
 
+import nestedlogit as nl
+
+from test_troubleshooting import UTILITIES
+
 ROOT = pathlib.Path(__file__).parents[1]
 DOCS = ROOT / "docs"
 # in reading order
@@ -80,6 +84,35 @@ def test_links(path):
     for link in LINK.findall(read(path)):
         if not link.startswith("https://"):
             assert (path.parent / link).exists(), link
+
+
+def test_what_income_changes():
+    """The sentences about income on the first pages and on nests."""
+    data = nl.long_to_wide(nl.load_travel(), "individual", "mode", "choice")
+    ground = {"ground": ["train", "bus", "car"]}
+    found = {}
+    for income in ("", " + b_income*hinc"):
+        utilities = {**UTILITIES, "air": UTILITIES["air"] + income}
+        for nests in ({}, ground):
+            model = nl.ChoiceModel(utilities, "choice", nests)
+            values = model.fit(data).estimates["value"]
+            found[bool(income), bool(nests)] = values
+    without, with_it = found[False, False], found[True, False]
+    assert with_it["b_cost"] == pytest.approx(without["b_cost"], rel=0.03)
+    assert f"{found[False, True]['ground']:.3f}" == "0.545"
+    assert "would be 0.545" in read(DOCS / "nests.md")
+    assert f"{found[True, True]['ground']:.3f}" == "0.517"
+
+
+UPDATE = (
+    "%pip install --force-reinstall --no-deps "
+    "https://github.com/mnediak/nestedlogit/archive/refs/heads/master.zip"
+)
+
+
+def test_how_to_update():
+    for path in (ROOT / "README.md", DOCS / "troubleshooting.md"):
+        assert UPDATE in read(path)
 
 
 def test_readme_code():

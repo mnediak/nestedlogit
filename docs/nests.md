@@ -38,6 +38,9 @@ lower      0.270
 upper      0.765
 ```
 
+The model also has income in the utility of flying, which [A first model](first-model.md)
+left out. Without it, the estimate would be 0.545.
+
 ## What λ says
 
 The estimate for `ground` is the nest's own parameter, usually written λ (lambda). It

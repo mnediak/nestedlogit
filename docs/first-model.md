@@ -13,7 +13,8 @@ the kernel:
 ```
 
 Outside a notebook, type the same line without the `%` in Anaconda Prompt (Windows) or
-Terminal (Mac). You don't need git or a compiler.
+Terminal (Mac). You don't need git or a compiler. If you installed it some time ago,
+[Troubleshooting](troubleshooting.md) shows how to update it.
 
 ## Get the data
 
@@ -103,8 +104,9 @@ The train's share of these travellers falls from 30.0% to 27.9%. It loses about 
 100 of its passengers. The others pay more, so whether the company gains depends on its
 ticket price and its costs.
 
-This is a first model. [Nests](nests.md) shows that it probably sends too many of the lost
-passengers to the airlines.
+This is a first model. The later pages add the traveller's income to the utility of
+flying. That hardly changes the effect of cost. [Nests](nests.md) shows that it probably
+sends too many of the lost passengers to the airlines.
 
 ## What next
 

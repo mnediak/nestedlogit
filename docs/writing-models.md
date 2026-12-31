@@ -151,6 +151,8 @@ between alternatives. Put it in some of the utilities, not all:
 "air": "a_air + b_cost*gc_air + b_wait*ttme_air + b_income*hinc"
 ```
 
+The pages after this one use this version of the utility.
+
 Or let the effect of cost depend on income:
 
 ```text

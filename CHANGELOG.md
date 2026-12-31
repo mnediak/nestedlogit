@@ -1,5 +1,20 @@
 # Changes
 
+## 0.1.1
+
+Results are the same as in 0.1.0. This version finds more slips and explains them better.
+
+- Warnings for a new column whose name is nearly that of one the model uses, for a change
+  that the model doesn't see, and for a surplus of two tables that are the same to it.
+- `check` and `fit` point out a coefficient with opposite signs and a column of another
+  alternative. `check` also points out a variable that seems forgotten.
+- `model.predict` and `result.prsquared` say what to call first. Lists instead of dicts,
+  single numbers instead of columns, and yes and no instead of 1 and 0 have their own
+  messages.
+- The printed results have shorter labels, and `lambda of ground` for a nest. In
+  `result.estimates` the row is still called `ground`.
+- A model in which nothing differs between the alternatives gives a warning, not an error.
+
 ## 0.1.0
 
 The first version with a number. It is compared here with the original,
