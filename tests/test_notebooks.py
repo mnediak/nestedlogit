@@ -1,12 +1,20 @@
-"""The notebooks run, show current results, and fetch fixed public data."""
+"""
+The notebooks with published results run, show current results, and fetch
+fixed public data.
+"""
 import re
 
 import pytest
 
 import notebook_runner
-from notebook_runner import NOTEBOOKS, cells, run_notebook
+from notebook_runner import NOTEBOOKS, TUTORIALS, cells, run_notebook
 
-NAMES = sorted(path.stem for path in NOTEBOOKS.glob("*.ipynb"))
+# test_tutorials.py has the tests of the others
+NAMES = sorted(
+    path.stem
+    for path in NOTEBOOKS.glob("*.ipynb")
+    if path.stem not in TUTORIALS
+)
 # the R packages and versions from which the notebooks may take their data
 SOURCE = re.compile(
     r"https://raw\.githubusercontent\.com/cran/\w+/[\d.-]+/data/\w+\.rda"

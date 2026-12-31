@@ -21,6 +21,11 @@ Read the pages in order, or go to the question that you have:
 8. [Troubleshooting](troubleshooting.md): what the messages mean, and what to do.
 9. [Reference](reference.md): every function and its arguments.
 
+For a course, there are also three notebooks with exercises:
+[Who gains when the train gets dearer?](../notebooks/1-substitution.ipynb),
+[Is the bus a closer rival than the plane?](../notebooks/2-nested-logit.ipynb) and
+[From demand to decisions](../notebooks/3-decisions.ipynb).
+
 Every page runs by itself. Copy its blocks of code into a notebook from top to bottom.
 
 All pages use the same data, which come with the package: how 210 people travelled

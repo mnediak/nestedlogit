@@ -50,7 +50,8 @@ def run(code, names):
 
 def test_every_page_is_in_the_index():
     assert {p.name for p in DOCS.glob("*.md")} == {"README.md", *PAGES}
-    assert LINK.findall(read(DOCS / "README.md")) == PAGES
+    links = LINK.findall(read(DOCS / "README.md"))
+    assert [link for link in links if link.endswith(".md")] == PAGES
 
 
 @pytest.mark.parametrize("name", [n for n in PAGES if n != "reference.md"])

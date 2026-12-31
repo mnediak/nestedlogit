@@ -14,7 +14,8 @@ The first version with a number. It is compared here with the original,
 - Results: `estimates` (a table), `elasticities`, `diversion`, `willingness_to_pay`,
   `consumer_surplus`, `compare` and `use_nest_test`.
 - `load_travel`: the data of the guide.
-- A guide with a reference, and notebooks that reproduce published models.
+- A guide with a reference, three tutorial notebooks, and notebooks that reproduce
+  published models.
 - Installation without a compiler or a separate Ipopt, on Windows, macOS and Linux.
 
 ### Different from the original

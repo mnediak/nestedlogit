@@ -43,9 +43,26 @@ calculus. It also has a [reference](docs/reference.md) of all functions, and a p
 [when something goes wrong](docs/troubleshooting.md). [Changes](CHANGELOG.md) lists what
 is new.
 
+## Tutorials
+
+Three notebooks for a course, in this order. Each asks a business question, lets you
+predict the answer before you see it, and ends with exercises:
+
+1. [Who gains when the train gets dearer?](notebooks/1-substitution.ipynb) Logit, and
+   where lost customers go.
+2. [Is the bus a closer rival than the plane?](notebooks/2-nested-logit.ipynb) Nests, and
+   how to test them.
+3. [From demand to decisions](notebooks/3-decisions.ipynb): set a fare, and decide if a
+   bus line should stay.
+
+Each has a link that opens it in Google Colab. Or download the file and open it in
+Jupyter. The first cell has the line that installs the package. The notebooks have no
+stored results, because students should predict first.
+
 ## Published models
-The notebooks in [`notebooks`](notebooks) estimate published models with public data
-and compare the results:
+
+Three more notebooks in [`notebooks`](notebooks) estimate published models with public
+data and compare the results:
 
 - [Heating and cooling](notebooks/heating-cooling.ipynb): nested logit, 250 houses
 - [Yogurt](notebooks/yogurt.ipynb): ordinary logit, 2,412 purchases
@@ -60,7 +77,7 @@ internet connection.
 
 Download this repository and run these in its folder:
 
-- Tests: `pip install ".[test]"` and then `python -m pytest`. The tests of the notebooks
+- Tests: `pip install ".[test]"` and then `python -m pytest`. Those of the published models
   also need `pip install ".[notebooks]"` and an internet connection. Without them, they are
   skipped. GitHub runs all tests on Windows, macOS and Linux after every push. The results
   are on the Actions page of the repository.

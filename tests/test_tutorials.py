@@ -1,0 +1,242 @@
+"""The tutorial notebooks run, and their text agrees with what they print."""
+import ast
+import json
+import re
+
+import numpy as np
+import pytest
+import scipy.optimize
+
+from notebook_runner import NOTEBOOKS, TUTORIALS, cells, run_notebook
+from reference import MODES, reference_probs
+
+COLAB = "https://colab.research.google.com/github/mnediak/nestedlogit/"
+NUMBER = re.compile(r"\d+\.\d+")
+
+
+def raw(name):
+    text = (NOTEBOOKS / f"{name}.ipynb").read_text(encoding="utf-8")
+    return json.loads(text)["cells"]
+
+
+def texts(name):
+    return [
+        "".join(cell["source"])
+        for cell in raw(name)
+        if cell["cell_type"] == "markdown"
+    ]
+
+
+@pytest.fixture(params=TUTORIALS)
+def name(request):
+    return request.param
+
+
+def test_no_results_are_stored(name):
+    """Students predict first, so the file must not show the answers."""
+    for cell in raw(name):
+        if cell["cell_type"] == "code":
+            assert cell["outputs"] == []
+            assert cell["execution_count"] is None
+
+
+def test_every_part_is_there(name):
+    first, *_, last = texts(name)
+    for part in ("Question.", "You will learn", "Before you start."):
+        assert f"**{part}**" in first
+    assert f"{COLAB}blob/master/notebooks/{name}.ipynb" in first
+    everything = "\n".join(texts(name))
+    assert "**A common mistake**" in everything
+    assert "## What to remember" in everything
+    exercises = last.split("## Try it yourself")[1]
+    kinds = re.findall(r"^\d\. \*\*(\w+)\.\*\*", exercises, re.M)
+    assert kinds == ["Read", "Change", "Change", "Decide"]
+
+
+def test_predictions_come_just_before_the_answer(name):
+    found = 0
+    for cell, after in zip(raw(name), raw(name)[1:]):
+        whole = "".join(cell["source"])
+        if "**Predict first.**" in whole:
+            found += 1
+            assert after["cell_type"] == "code"
+            rest = whole.split("**Predict first.**")[1]
+            assert "?" in rest and "##" not in rest
+    assert found >= 1
+
+
+def test_needs_only_the_package(name):
+    code = "\n".join(code for code, _ in cells(name))
+    used = {
+        alias.name.split(".")[0]
+        for node in ast.walk(ast.parse(code))
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for alias in node.names
+    }
+    assert used <= {"numpy", "pandas", "nestedlogit"}
+    install = re.findall(r"^# (%pip install .*)$", code, re.M)
+    page = NOTEBOOKS.parent / "docs" / "first-model.md"
+    assert len(install) == 1
+    assert install[0] in page.read_text(encoding="utf-8")
+
+
+def test_links(name):
+    for link in re.findall(r"\]\(([^)\s]+)\)", "\n".join(texts(name))):
+        if not link.startswith("https://"):
+            assert (NOTEBOOKS / link).exists(), link
+
+
+def test_numbers_in_the_text_were_printed(name):
+    """Every decimal in the text is a printed number, perhaps rounded."""
+    _, printed = run_notebook(name)
+    printed, so_far = iter(printed), []
+    for cell in raw(name):
+        if cell["cell_type"] == "code":
+            so_far += NUMBER.findall(next(printed))
+            continue
+        text = "".join(cell["source"])
+        for number in NUMBER.findall(text):
+            if number == "2.7":  # e
+                continue
+            digits = len(number.split(".")[1])
+            assert any(
+                abs(float(p) - float(number)) <= 0.500001 * 10**-digits
+                for p in so_far
+            ), number
+
+
+# What the text says in whole numbers and in words
+
+
+def says(name, *phrases):
+    text = " ".join("\n".join(texts(name)).split())
+    for phrase in phrases:
+        assert phrase in text, phrase
+
+
+def test_substitution():
+    names, _ = run_notebook("1-substitution")
+    logit, data, table = names["logit"], names["data"], names["table"]
+    assert np.allclose(names["chance"], logit.predict(data).loc[1])
+    assert names["chance"].idxmax() == "car"
+    rivals = table["change in %"].drop("train")
+    assert np.ptp(rivals) < 1e-9 and rivals.min() > 0
+    numbers = data.columns.drop("choice")
+    change = (names["dearer"][numbers] - data[numbers]).sum()
+    assert change.drop("gc_train").eq(0).all()
+    assert change["gc_train"] == 10 * len(data)
+
+    # diversion of logit for the same rise for everyone, by hand
+    P = logit.predict(data)
+    lost = (P["train"] * (1 - P["train"])).sum()
+    by_hand = {m: 100 * (P["train"] * P[m]).sum() / lost for m in MODES}
+    air, bus, car = (round(by_hand[m]) for m in ("air", "bus", "car"))
+    says(
+        "1-substitution",
+        f"About {air} fly, {bus} take the bus and {car} drive",
+    )
+    shown = 100 * logit.diversion("gc_train").loc["train"]
+    assert np.allclose(shown["air"], by_hand["air"], atol=1e-4)
+
+    wait = logit.willingness_to_pay("b_cost").loc["b_wait"]
+    low, high = round(-wait["upper"]), round(-wait["lower"])
+    says("1-substitution", f"from about {low} to {high} dollars")
+    assert logit.estimates.loc["b_income", "p_value"] > 0.05
+    # who is likely to take the train is more likely to drive or take the bus
+    together = {m: np.average(P["train"], weights=P[m]) for m in MODES}
+    assert together["air"] < min(together["bus"], together["car"])
+
+
+def test_nested_logit():
+    names, _ = run_notebook("2-nested-logit")
+    lost, both = names["lost"], names["both"]
+    fly = (100 * lost.loc["air"]).round().astype(int)
+    p_value = names["nested"].compare(names["logit"]).p_value
+    says(
+        "2-nested-logit",
+        f"logit sent about {fly['logit']} of every 100",
+        f"Logit sent {fly['logit']} of 100",
+        f"about {fly['nested']} instead of {fly['logit']}",
+        f"about {1000 * p_value:.0f} in 1,000",
+    )
+    assert (lost["nested"] > lost["logit"])[["bus", "car"]].all()
+    assert np.ptp(both["logit"].drop("train")) < 1e-4
+    assert abs(both.loc["bus", "nested"] - both.loc["car", "nested"]) < 1e-4
+    assert both.loc["air", "nested"] < both.loc["bus", "nested"]
+
+
+def by_formula(result, table):
+    """Chances from the independent formula in reference.py."""
+    p = result.estimates["value"]
+    V = {
+        m: p.get(f"a_{m}", 0)
+        + p["b_cost"] * table[f"gc_{m}"]
+        + p["b_wait"] * table[f"ttme_{m}"]
+        for m in MODES
+    }
+    V["air"] = V["air"] + p["b_income"] * table["hinc"]
+    nests = {"ground": ["train", "bus", "car"]} if "ground" in p else {}
+    lam = {"ground": p["ground"]} if nests else {}
+    return reference_probs(V, nests, lam, {"bus": table["bus_runs"]})
+
+
+def test_fare():
+    """An optimizer with its own formula finds the same fares."""
+    names, _ = run_notebook("3-decisions")
+    data, profits = names["data"], names["profits"]
+    found = profits.idxmax()
+    says(
+        "3-decisions",
+        f"Logit recommends {found['logit']} dollars more, "
+        f"the nested model {found['nested']}.",
+        f"charge {found['nested']} dollars more?",
+    )
+    for name, result in names["models"].items():
+
+        def loss(rise):
+            table = data.assign(gc_train=data["gc_train"] + rise)
+            chances = by_formula(result, table)["train"]
+            return -(chances * (data["invc_train"] + rise - 20)).sum()
+
+        best = scipy.optimize.minimize_scalar(
+            loss, bounds=(0, 200), method="bounded"
+        )
+        assert best.success
+        assert abs(best.x - found[name]) <= 5
+        assert np.allclose(profits[name], [-loss(r) for r in profits.index])
+    nested = profits["nested"]
+    lost = 100 * (1 - nested[found["logit"]] / nested.max())
+    fare = data["invc_train"].mean()
+    says(
+        "3-decisions",
+        f"would cost {lost:.0f}% of the profit",
+        f"was worth {lost:.0f}% of the profit",
+        f"The average fare is about {fare:.0f} dollars",
+    )
+    assert found["nested"] > fare
+    assert nested[50] > 0.99 * nested[60]
+    assert -names["loss"] > 2 * names["gain"] > 0
+
+
+def test_bus():
+    names, _ = run_notebook("3-decisions")
+    data, bus = names["data"], names["bus"]
+    for name, result in names["models"].items():
+        keep, stop = data, data.assign(bus_runs=0)
+        earned = [
+            sum(
+                (by_formula(result, t)[m] * (data[f"invc_{m}"] - 20)).sum()
+                for m in ("train", "bus")
+            )
+            for t in (keep, stop)
+        ]
+        assert np.isclose(bus.loc["lost if it stops", name], -np.diff(earned))
+    lost = bus.loc["lost if it stops"].round().astype(int)
+    says(
+        "3-decisions",
+        f"Only {lost['logit']} dollars in logit, "
+        f"and {lost['nested']} in the nested model",
+        f"between {lost['nested']} and {lost['logit']} dollars",
+        f"about {bus.loc['bus earns'].mean().round(-1):.0f} dollars",
+    )
+    assert 30 < lost.min() and lost.max() < 200

@@ -9,6 +9,8 @@ import pathlib
 import pytest
 
 NOTEBOOKS = pathlib.Path(__file__).parents[1] / "notebooks"
+# in reading order; they use only the data in the package
+TUTORIALS = ["1-substitution", "2-nested-logit", "3-decisions"]
 
 
 def cells(name):
@@ -39,8 +41,10 @@ def run_notebook(name):
     """
     What the notebook defines, and what each cell prints. It runs once for
     all tests, so they must not change anything in it. Without an internet
-    connection the test is skipped, except on GitHub.
+    connection the test is skipped, except on GitHub or for a tutorial.
     """
+    if name in TUTORIALS:
+        return _run(name)
     pytest.importorskip("rdata")
     pytest.importorskip("pooch")
     from requests.exceptions import ConnectionError, Timeout
