@@ -1,0 +1,53 @@
+"""Runs the code of a notebook and keeps what it prints and defines."""
+import contextlib
+import functools
+import io
+import json
+import os
+import pathlib
+
+import pytest
+
+NOTEBOOKS = pathlib.Path(__file__).parents[1] / "notebooks"
+
+
+def cells(name):
+    """[(code, stored output), ...] for the notebook with this name."""
+    text = (NOTEBOOKS / f"{name}.ipynb").read_text(encoding="utf-8")
+    return [
+        (
+            "".join(cell["source"]),
+            "".join("".join(o.get("text", "")) for o in cell["outputs"]),
+        )
+        for cell in json.loads(text)["cells"]
+        if cell["cell_type"] == "code"
+    ]
+
+
+@functools.lru_cache(maxsize=None)
+def _run(name):
+    names, printed = {}, []
+    for code, _ in cells(name):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            exec(code, names)
+        printed.append(out.getvalue())
+    return names, printed
+
+
+def run_notebook(name):
+    """
+    What the notebook defines, and what each cell prints. It runs once for
+    all tests, so they must not change anything in it. Without an internet
+    connection the test is skipped, except on GitHub.
+    """
+    pytest.importorskip("rdata")
+    pytest.importorskip("pooch")
+    from requests.exceptions import ConnectionError, Timeout
+
+    try:
+        return _run(name)
+    except (ConnectionError, Timeout) as error:
+        if os.environ.get("CI"):
+            raise
+        pytest.skip(f"The data could not be downloaded: {error}")

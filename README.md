@@ -8,7 +8,10 @@ The examples use it if gcc is installed, except on Windows.
 ### How to run the tests
 Run `pip install ".[test]"` and then `python -m pytest`.
 
-GitHub runs them on Windows, macOS and Linux after every push. The results are on
+The tests of the notebooks also need `pip install ".[notebooks]"` and an internet
+connection. Without them, they are skipped.
+
+GitHub runs all tests on Windows, macOS and Linux after every push. The results are on
 the Actions page of the repository.
 
 ### How to use it
@@ -20,6 +23,17 @@ become code.
 
 [Reading the results](docs/reading-results.md) explains the output, and how to
 export it and predict with it.
+
+### How to use the notebooks
+The notebooks in [`notebooks`](notebooks) estimate published models with public data
+and compare the results:
+
+- [Heating and cooling](notebooks/heating-cooling.ipynb): nested logit, 250 houses
+- [Yogurt](notebooks/yogurt.ipynb): ordinary logit, 2,412 purchases
+
+Run `pip install ".[notebooks]" jupyterlab` and then `jupyter lab notebooks`. The data
+are not part of this package. Each notebook downloads its own from a fixed version of
+an R package, so the first run needs an internet connection.
 
 ### How to run the examples
 Run `pip install ".[examples]"` and then `python examples/mnlogit.py`.

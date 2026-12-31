@@ -2,6 +2,7 @@ build
 /dist/
 *.egg-info
 __pycache__
+.ipynb_checkpoints
 venv
 
 ipopt_dir
