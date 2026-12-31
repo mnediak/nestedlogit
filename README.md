@@ -55,6 +55,14 @@ predict the answer before you see it, and ends with exercises:
 3. [From demand to decisions](notebooks/3-decisions.ipynb): set a fare, and decide if a
    bus line should stay.
 
+Two more are optional, for courses in analytics and for graduate students. They use
+derivatives and NumPy:
+
+4. [Logit from scratch](notebooks/4-from-scratch.ipynb): find the estimates and their
+   standard errors without the package.
+5. [When can you trust an estimate?](notebooks/5-estimation.ipynb) What "converged"
+   promises, and what it doesn't.
+
 Each has a link that opens it in Google Colab. Or download the file and open it in
 Jupyter. The first cell has the line that installs the package. The notebooks have no
 stored results, because students should predict first.

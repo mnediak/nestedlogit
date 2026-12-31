@@ -7,11 +7,18 @@ import numpy as np
 import pytest
 import scipy.optimize
 
+import nestedlogit as nl
+
 from notebook_runner import NOTEBOOKS, TUTORIALS, cells, run_notebook
 from reference import MODES, reference_probs
 
 COLAB = "https://colab.research.google.com/github/mnediak/nestedlogit/"
 NUMBER = re.compile(r"\d+\.\d+")
+# numbers in the text that no cell prints; tests below check the results
+GIVEN = {
+    "4-from-scratch": ["0.19", "52.5"],
+    "5-estimation": ["0.003", "0.3", "0.8", "196.19"],
+}
 
 
 def raw(name):
@@ -96,7 +103,7 @@ def test_numbers_in_the_text_were_printed(name):
             continue
         text = "".join(cell["source"])
         for number in NUMBER.findall(text):
-            if number == "2.7":  # e
+            if number in GIVEN.get(name, ["2.7"]):  # 2.7 is e
                 continue
             digits = len(number.split(".")[1])
             assert any(
@@ -240,3 +247,130 @@ def test_bus():
         f"about {bus.loc['bus earns'].mean().round(-1):.0f} dollars",
     )
     assert 30 < lost.min() and lost.max() < 200
+
+
+def test_from_scratch():
+    names, printed = run_notebook("4-from-scratch")
+    result, data = names["result"], names["data"]
+    ours = result.estimates.loc[names["names"]]
+    np.testing.assert_allclose(names["b"], ours["value"], atol=1e-6)
+    np.testing.assert_allclose(names["std_err"], ours["std_err"], rtol=1e-5)
+    assert names["loglike"](names["b"]) == pytest.approx(-199.1283687, abs=1e-6)
+
+    # the slope is right for every coefficient, away from the top too
+    for start in (np.zeros(6), np.array([1, 1, 1, 0.01, 0.01, 0.01])):
+        by_steps = scipy.optimize.approx_fprime(start, names["loglike"], 1e-6)
+        slope = names["slope"](start)
+        np.testing.assert_allclose(slope, by_steps, rtol=1e-3, atol=0.05)
+        by_steps = scipy.optimize.approx_fprime(start, names["slope"], 1e-6)
+        curvature = names["curvature"](start)
+        np.testing.assert_allclose(-by_steps, curvature, rtol=1e-3, atol=0.05)
+    took_train = (data["choice"] == "train").sum()
+    says(
+        "4-from-scratch",
+        f"{took_train} took the train",
+        f"{took_train} − {len(data) / 4} = {took_train - len(data) / 4}",
+    )
+    expected = names["totals"]
+    np.testing.assert_allclose(expected["chosen"], expected["expected"])
+
+
+def test_from_scratch_exercises():
+    names, _ = run_notebook("4-from-scratch")
+    b = np.array([1, 1, 1, 0.01, 0.01, 0.01])
+    for _ in range(7):
+        b = b + np.linalg.solve(names["curvature"](b), names["slope"](b))
+    np.testing.assert_allclose(b, names["b"], atol=1e-6)
+
+    shorter = {**names["utilities"], "air": names["utilities"]["bus"]}
+    shorter["air"] = shorter["air"].replace("bus", "air")
+    without = nl.ChoiceModel(shorter, choice="choice").fit(names["data"])
+    p_value = names["result"].compare(without).p_value
+    says("4-from-scratch", f"a p-value of about {p_value:.2f}")
+
+
+def test_estimation():
+    names, _ = run_notebook("5-estimation")
+    nested, logit = names["nested"], names["logit"]
+    assert nested.converged and not nested.undetermined and not nested.at_bound
+    assert not names["early"].converged
+    for row in names["rows"].values():
+        assert row["log-likelihood"] == pytest.approx(nested.llf, abs=1e-6)
+        assert row["ground"] == pytest.approx(
+            nested.estimates.loc["ground", "value"], abs=1e-5
+        )
+
+    # cents: only the cost coefficient changes
+    ratio = names["in_cents"].estimates["value"] / nested.estimates["value"]
+    assert ratio["b_cost"] == pytest.approx(0.01, rel=1e-5)
+    np.testing.assert_allclose(ratio.drop("b_cost"), 1, rtol=1e-4)
+    assert names["in_cents"].llf == pytest.approx(nested.llf, abs=1e-7)
+
+    # one constant too many
+    too_many = names["too_many"]
+    assert too_many.converged
+    assert set(too_many.undetermined) == {f"a_{m}" for m in MODES}
+    assert too_many.llf == pytest.approx(logit.llf, abs=1e-7)
+    assert names["gap"] < 1e-6
+
+    # the odd nest
+    held, free = names["held"], names["free"]
+    assert held.at_bound == {"terminal": 1.0}
+    assert held.llf == pytest.approx(logit.llf, abs=1e-6)
+    assert logit.llf + 3 < free.llf < nested.llf
+    fewer = names["fewer"]
+    assert fewer["ground"].drop("train").eq(0).all()
+    assert fewer["terminal, free"]["air"] == fewer["terminal, free"]["bus"]
+    says(
+        "5-estimation",
+        f"{fewer['terminal, free']['air']} travellers are less likely to fly",
+    )
+
+
+def test_estimation_free_nest_by_formula():
+    """The count of travellers agrees with the formula in reference.py."""
+    names, _ = run_notebook("5-estimation")
+    p = names["free"].estimates["value"]
+    chances = []
+    for table in (names["data"], names["dearer"]):
+        V = {
+            m: p.get(f"a_{m}", 0)
+            + p["b_cost"] * table[f"gc_{m}"]
+            + p["b_wait"] * table[f"ttme_{m}"]
+            for m in MODES
+        }
+        V["air"] = V["air"] + p["b_income"] * table["hinc"]
+        nests = {"terminal": ["air", "train", "bus"]}
+        lam = {"terminal": p["terminal"]}
+        chances.append(reference_probs(V, nests, lam)["air"])
+    fell = (chances[1] - chances[0] < -1e-6).sum()
+    assert fell == names["fewer"]["terminal, free"]["air"]
+
+
+def test_estimation_exercises():
+    names, _ = run_notebook("5-estimation")
+    data, nests = names["data"], {"ground": ["train", "bus", "car"]}
+    income = {
+        m: u if m == "air" else u + " + b_income*hinc"
+        for m, u in names["utilities"].items()
+    }
+    with pytest.warns(UserWarning, match="do not determine"):
+        result = nl.ChoiceModel(income, "choice", nests).fit(data)
+    assert result.undetermined == ["b_income"]
+    says("5-estimation", f"falls to −{-result.llf:.2f}")
+    for value in (0.3, 0.8):
+        held = {"ground": value}
+        fit = names["model"].fit(data, lbx=held, ubx=held)
+        assert fit.llf < names["nested"].llf - 1
+
+
+def test_expected_warnings():
+    """The cells with problems on purpose really give the warnings."""
+    names, _ = run_notebook("5-estimation")
+    data = names["data"]
+    with pytest.warns(UserWarning, match="did not converge"):
+        names["model"].fit(data, ipopt_options={"max_iter": 3})
+    with pytest.warns(UserWarning, match="do not determine"):
+        nl.ChoiceModel(names["one_more"], choice="choice").fit(data)
+    with pytest.warns(UserWarning, match="held at 1"):
+        names["odd"].fit(data)

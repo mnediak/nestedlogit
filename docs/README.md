@@ -25,6 +25,9 @@ For a course, there are also three notebooks with exercises:
 [Who gains when the train gets dearer?](../notebooks/1-substitution.ipynb),
 [Is the bus a closer rival than the plane?](../notebooks/2-nested-logit.ipynb) and
 [From demand to decisions](../notebooks/3-decisions.ipynb).
+Two optional ones are for courses in analytics:
+[Logit from scratch](../notebooks/4-from-scratch.ipynb) and
+[When can you trust an estimate?](../notebooks/5-estimation.ipynb).
 
 Every page runs by itself. Copy its blocks of code into a notebook from top to bottom.
 

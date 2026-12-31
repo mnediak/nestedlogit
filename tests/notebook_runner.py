@@ -5,12 +5,21 @@ import io
 import json
 import os
 import pathlib
+import warnings
 
 import pytest
 
 NOTEBOOKS = pathlib.Path(__file__).parents[1] / "notebooks"
 # in reading order; they use only the data in the package
-TUTORIALS = ["1-substitution", "2-nested-logit", "3-decisions"]
+TUTORIALS = [
+    "1-substitution",
+    "2-nested-logit",
+    "3-decisions",
+    "4-from-scratch",
+    "5-estimation",
+]
+# this one causes warnings on purpose; in the others, a warning is a fault
+WITH_WARNINGS = ["5-estimation"]
 
 
 def cells(name):
@@ -29,11 +38,14 @@ def cells(name):
 @functools.lru_cache(maxsize=None)
 def _run(name):
     names, printed = {}, []
-    for code, _ in cells(name):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            exec(code, names)
-        printed.append(out.getvalue())
+    with warnings.catch_warnings():
+        if name in WITH_WARNINGS:
+            warnings.simplefilter("ignore")
+        for code, _ in cells(name):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                exec(code, names)
+            printed.append(out.getvalue())
     return names, printed
 
 
