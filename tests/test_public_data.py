@@ -109,8 +109,25 @@ def test_hc_probabilities(hc):
 
 
 def test_hc_nest_test(hc):
-    assert hc["nested"].nest_llr == pytest.approx(4.323, abs=6e-4)
-    assert hc["nested"].nest_llr_pvalue == pytest.approx(0.038, abs=6e-4)
+    test = hc["nested"].compare(hc["logit"])
+    assert test.statistic == pytest.approx(4.323, abs=6e-4)
+    assert test.p_value == pytest.approx(0.038, abs=6e-4)
+    # BIC prefers logit, as the text says
+    assert hc["logit"].bic < hc["nested"].bic
+
+
+def test_hc_diversion(hc):
+    """A small change of the cost, with the independent formula."""
+    value = hc["nested"].estimates["value"]
+    before = hc_probs(hc, value)
+    up = {**hc, "data": hc["data"].copy()}
+    up["data"]["ich_gcc"] += 0.001
+    gain = {k: (v - before[k]).sum() for k, v in hc_probs(up, value).items()}
+    kept = sum(gain[system] for system in ("ecc", "erc", "hpc"))
+    kept = -100 * kept / gain["gcc"]
+    shown = hc["lost"].loc[["ecc", "erc", "hpc"]].sum()
+    assert shown["nested"] == pytest.approx(kept, abs=1e-2)
+    assert shown.round().to_dict() == {"logit": 81, "nested": 85}
 
 
 @pytest.mark.parametrize(
@@ -339,3 +356,37 @@ def test_heating_income(heating):
     result = nl.ChoiceModel(utilities, choice="depvar").fit(heating["data"])
     gain = 2 * (result.llf - heating["result"].llf)
     assert gain == pytest.approx(4.680, abs=6e-4)
+
+
+# The functions for decisions agree with calculations by hand
+
+
+def test_yogurt_functions(yogurt):
+    result, data = yogurt["result"], yogurt["data"]
+    value = result.estimates["value"]
+    shown = result.willingness_to_pay("b_price").loc["b_feat"]
+    assert shown["value"] == pytest.approx(-value["b_feat"] / value["b_price"])
+    assert shown[["lower", "upper"]].round(2).tolist() == [0.64, 2.04]
+
+    P = result.predict(data)
+    lost = (P["yoplait"] * (1 - P["yoplait"])).sum()
+    for brand, expected in {"dannon": 60, "weight": 36, "hiland": 5}.items():
+        by_hand = 100 * (P["yoplait"] * P[brand]).sum() / lost
+        assert round(by_hand) == expected
+        by_package = 100 * result.diversion("price_yoplait").loc["yoplait"]
+        assert by_package[brand] == pytest.approx(by_hand, abs=1e-3)
+    own = value["b_price"] * (
+        P["yoplait"] * (1 - P["yoplait"]) * data["price_yoplait"]
+    ).sum() / P["yoplait"].sum()
+    assert own == pytest.approx(-2.32, abs=5e-3)
+
+
+def test_heating_functions(heating):
+    result = heating["result"]
+    value = result.estimates["value"]
+    shown = result.willingness_to_pay("b_ic").loc["b_oc"]
+    assert shown["value"] == pytest.approx(-value["b_oc"] / value["b_ic"])
+    assert shown[["lower", "upper"]].round(2).tolist() == [-8.78, -0.35]
+    test = result.compare(heating["costs_only"])
+    assert (test.df, round(test.statistic, 1)) == (4, 174.0)
+    assert test.p_value < 1e-4
