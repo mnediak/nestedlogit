@@ -45,6 +45,7 @@ class ModelBase:
 
     @property
     def df_resid(self):
+        """num_choices less the number of parameters."""
         return self.num_choices - self.num_params
 
     @cached_property
@@ -123,6 +124,7 @@ class ModelBase:
         return self.params_arr(params)
 
     def params_dict(self, params):
+        """Dict, each entry is (parameter name: its value in params)."""
         return {self.param_names[i]: params[i] for i in range(self.num_params)}
 
     def _loglike_casadi_sym(self):
@@ -203,17 +205,30 @@ class ModelBase:
         return out.reshape(outshape)
 
     def loglike(self, params):
+        """The log-likelihood at params, an array or a dict."""
         f, g, Hnz, Hsp = self._loglike_casadi_funcs
         return self._eval_casadi_function_on_data(f, params).item()
 
     def score(self, params, out=None):
+        """
+        The first derivatives of the log-likelihood, in the order of
+        param_names. out: array for the result.
+        """
         f, g, Hnz, Hsp = self._loglike_casadi_funcs
         return self._eval_casadi_function_on_data(g, params, out)
 
     def information(self, params, sparse_out=False, tril=False):
+        """The observed information: minus the hessian."""
         return -self.hessian(params, sparse_out, tril)
 
     def hessian(self, params, sparse_out=False, tril=False, center=0.0):
+        """
+        The second derivatives of the log-likelihood.
+
+        sparse_out: return a SciPy sparse matrix.
+        tril: only the lower triangle.
+        center: subtracted from every row of the data first.
+        """
         f, g, Hnz, Hsp = self._loglike_casadi_funcs
         Hdata = self._eval_casadi_function_on_data(
             Hnz, params, center=center
@@ -416,7 +431,12 @@ class ModelBase:
 
 
 class NestedLogitModel(ModelBase):
-    """Nested Logit model."""
+    """
+    Logit or nested logit for a given table, with coefficients as dicts.
+    ChoiceModel is easier to write and needs no list of columns. This class
+    also takes data in other forms, and has the log-likelihood and its
+    derivatives.
+    """
 
     def __init__(
         self,

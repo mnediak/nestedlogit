@@ -1,36 +1,49 @@
-### How to install
-Run `pip install .` from base directory.
+# nestedlogit
 
-This needs no compiler and no separate Ipopt: the optimizer is the Ipopt that
-comes with CasADi. A compiler is needed only for the optional `"jit"` setting.
-The examples use it if gcc is installed, except on Windows.
+Estimate how people choose between alternatives, such as air, train, bus and car, with
+logit and nested logit. Models are written as in a lecture. The results answer business
+questions: how demand responds to a price, where lost customers go, and what a change is
+worth to people.
 
-### How to run the tests
-Run `pip install ".[test]"` and then `python -m pytest`.
+```python
+import nestedlogit as nl
 
-The tests of the notebooks also need `pip install ".[notebooks]"` and an internet
-connection. Without them, they are skipped.
+long = nl.load_travel()  # 210 travellers, included
+data = nl.long_to_wide(long, person="individual", alternative="mode", chosen="choice")
+model = nl.ChoiceModel(
+    utilities={
+        "air": "a_air + b_cost*gc_air + b_wait*ttme_air",
+        "train": "a_train + b_cost*gc_train + b_wait*ttme_train",
+        "bus": "a_bus + b_cost*gc_bus + b_wait*ttme_bus",
+        "car": "b_cost*gc_car + b_wait*ttme_car",
+    },
+    nests={"ground": ["train", "bus", "car"]},
+    choice="choice",
+)
+result = model.fit(data)
+print(result)
+print(result.elasticities("gc"))
+```
 
-GitHub runs all tests on Windows, macOS and Linux after every push. The results are on
-the Actions page of the repository.
+## Install
 
-### How to use it
-[Preparing the data](docs/preparing-data.md) shows which tables work, and how to
-convert the others.
+In a Jupyter notebook:
 
-[Writing a model](docs/writing-models.md) shows how the equations of a lecture
-become code.
+```text
+%pip install https://github.com/mnediak/nestedlogit/archive/refs/heads/master.zip
+```
 
-[Reading the results](docs/reading-results.md) explains the output, and how to
-export it and predict with it.
+Elsewhere, leave out the `%`. You need Python 3.9 or newer, but no git, compiler or
+separate Ipopt: the optimizer is the Ipopt that comes with CasADi.
 
-[Using the results](docs/using-results.md) shows how demand responds to a price, and
-where lost customers go.
+## Learn
 
-[Amounts of money, and choosing a model](docs/money-and-comparison.md) shows what people
-would pay, what a change costs them, and which of two models to prefer.
+The [guide](docs/README.md) starts with [a first model](docs/first-model.md) and needs no
+calculus. It also has a [reference](docs/reference.md) of all functions, and a page for
+[when something goes wrong](docs/troubleshooting.md). [Changes](CHANGELOG.md) lists what
+is new.
 
-### How to use the notebooks
+## Published models
 The notebooks in [`notebooks`](notebooks) estimate published models with public data
 and compare the results:
 
@@ -38,9 +51,25 @@ and compare the results:
 - [Yogurt](notebooks/yogurt.ipynb): ordinary logit, 2,412 purchases
 - [Heating](notebooks/heating.ipynb): ordinary logit and the value of savings, 900 houses
 
-Run `pip install ".[notebooks]" jupyterlab` and then `jupyter lab notebooks`. The data
-are not part of this package. Each notebook downloads its own from a fixed version of
-an R package, so the first run needs an internet connection.
+Download this repository, run `pip install ".[notebooks]" jupyterlab` in its folder, and
+then `jupyter lab notebooks`. The data are not part of this package. Each notebook
+downloads its own from a fixed version of an R package, so the first run needs an
+internet connection.
 
-### How to run the examples
-Run `pip install ".[examples]"` and then `python examples/mnlogit.py`.
+## Work on the package
+
+Download this repository and run these in its folder:
+
+- Tests: `pip install ".[test]"` and then `python -m pytest`. The tests of the notebooks
+  also need `pip install ".[notebooks]"` and an internet connection. Without them, they are
+  skipped. GitHub runs all tests on Windows, macOS and Linux after every push. The results
+  are on the Actions page of the repository.
+- Examples: `pip install ".[examples]"` and then `python examples/mnlogit.py`. They use the
+  optional `"jit"` setting, which needs a compiler, if gcc is installed, except on Windows.
+- After a change to a description in the code: `python docs/make_reference.py`.
+
+## Origin and licence
+
+This is a fork of [lnediak/nestedlogit](https://github.com/lnediak/nestedlogit) by Leonid
+Nediak. The licence is the [Eclipse Public License 2.0](LICENSE). The travel data are in
+the public domain. `help(nl.load_travel)` names their source.

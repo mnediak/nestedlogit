@@ -6,6 +6,8 @@ import scipy.stats
 
 class Comparison:
     """
+    Two models of the same choices. Print it, or use its parts.
+
     table: DataFrame with loglik, parameters, AIC and BIC of both models.
     smaller: name of the special case, or None if there is no test.
     statistic, df, p_value: the likelihood-ratio test, NaN without one.

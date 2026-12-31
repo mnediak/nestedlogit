@@ -8,6 +8,7 @@ air, train, bus and car by 210 travellers, from
 ```python
 import nestedlogit as nl
 
+long = nl.load_travel()
 data = nl.long_to_wide(
     long, person="individual", alternative="mode", chosen="choice"
 )
@@ -86,7 +87,8 @@ Coefficients
   a_train  constant (train)
   a_bus    constant (bus)
 
-Columns not used: 'hinc'
+Columns not used: 'hinc', 'psize', 'invc_air', 'invc_train', 'invc_bus',
+  'invc_car', 'invt_air', 'invt_train', 'invt_bus', 'invt_car'
 
 No problems found.
 ```
@@ -126,7 +128,8 @@ Coefficients
   a_bus    constant (bus)
   a_car    constant (car)
 
-Columns not used: 'hinc'
+Columns not used: 'hinc', 'psize', 'invc_air', 'invc_train', 'invc_bus',
+  'invc_car', 'invt_air', 'invt_train', 'invt_bus', 'invt_car'
 
 Look at these before estimating:
   - No data of this kind can determine ['a_air', 'a_train', 'a_bus', 'a_car'].
@@ -188,7 +191,8 @@ a_bus      2.269
 ground     0.545
 ```
 
-The nest's own parameter, usually written λ, has the name of the nest. A nest can contain
+The nest's own parameter, usually written λ, has the name of the nest. [Nests](nests.md)
+explains it, and which nests to try. A nest can contain
 other nests. It can also have a utility, which is added to that of each of its members.
 To give several nests the same λ, use `nest_params={"lam": ["ground", "public"]}`.
 
@@ -197,16 +201,6 @@ To give several nests the same λ, use `nest_params={"lam": ["ground", "public"]
 Name the column that is 1 where the alternative was available and 0 where it was not:
 `availability={"car": "avail_car"}`. Alternatives that you leave out were always available.
 
-## If something goes wrong
+If a message stops you, look for it in [Troubleshooting](troubleshooting.md).
 
-Run `model.check(data)` first. It explains most problems before you estimate.
-
-- **"has two coefficients in one product"**: probably a misspelt column. The message
-  suggests one.
-- **"needs a coefficient"**: put a name that is not a column in front, such as `b*`.
-- **"is estimated as a coefficient, but looks like the column"**: a warning. The name is
-  close to a column's, so look at it again.
-- **"are separate coefficients. If they should be the same"**: a warning. Two names differ
-  by one letter.
-- **"The data do not determine these parameters"**: often every alternative has a
-  constant, or income is in every utility. Take one out.
+Previous: [Preparing the data](preparing-data.md) | [Contents](README.md) | Next: [Reading the results](reading-results.md)

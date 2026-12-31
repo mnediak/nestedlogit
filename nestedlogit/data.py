@@ -266,6 +266,8 @@ class AbstractModelData(abc.ABC):
 
 
 class SimpleModelData(AbstractModelData):
+    """An ordinary table. NestedLogitModel makes one from what it is given."""
+
     def __init__(self, data, max_rows=None):
         """data is passed through yx_to_dataframe"""
         self.data = yx_to_dataframe(data)

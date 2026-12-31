@@ -12,6 +12,7 @@ The two models are those of [Using the results](using-results.md):
 ```python
 import nestedlogit as nl
 
+long = nl.load_travel()
 data = nl.long_to_wide(long, person="individual", alternative="mode", chosen="choice")
 
 utilities = {
@@ -55,7 +56,8 @@ is 0.
 
 These amounts are high because `gc` is a **generalized cost**: the ticket or fuel, plus
 the value of the time on the way. It's not the price on the ticket. In your own data, use
-the price if you want answers about the price.
+the price if you want answers about the price. Here, the column `invc` of each mode has the
+cost alone, and `invt` the minutes on the way.
 
 The value depends on the model too:
 
@@ -83,9 +85,9 @@ print("Average:", round(surplus.mean(), 2))
 
 ```text
 individual
-1.0   -3.31
-2.0   -1.76
-3.0   -0.99
+1   -3.31
+2   -1.76
+3   -0.99
 Name: surplus, dtype: float64
 Average: -2.84
 ```
@@ -193,12 +195,6 @@ believe an odd one.
   uncertain too.
 - **A p-value compares two models.** Both can be wrong.
 
-## If something goes wrong
+If a message stops you, look for it in [Troubleshooting](troubleshooting.md).
 
-- **"is a variable"**: use the name of the coefficient, such as `b_cost`, not the column.
-- **"multiplies the cost itself"**: with `b_cost*log(gc_air)`, a dollar is worth more to
-  some than to others. Amounts of money then need `b_cost*gc_air`.
-- **"seem not to mind a higher cost"**: the coefficient of the cost is not negative.
-  Often something that comes with a high price, such as quality, is missing from the model.
-- **"use different data"**: fit both models to the same table. If one of them needs a
-  column with blanks, leave out the same rows for both.
+Previous: [Using the results](using-results.md) | [Contents](README.md) | Next: [Troubleshooting](troubleshooting.md)

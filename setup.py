@@ -1,13 +1,21 @@
+import pathlib
+import re
+
 from setuptools import setup
+
+CODE = pathlib.Path(__file__).parent / "nestedlogit" / "__init__.py"
 
 setup(
     name="nestedlogit",
-    version="0.0",
-    description="TODO",
-    url="https://github.com/lnediak/nestedlogit",
+    version=re.search(r'__version__ = "(.+)"', CODE.read_text())[1],
+    description="Logit and nested logit choice models, for teaching",
+    url="https://github.com/mnediak/nestedlogit",
+    project_urls={"Original": "https://github.com/lnediak/nestedlogit"},
     author="lnediak",
-    license="EPL",
+    maintainer="mnediak",
+    license="EPL-2.0",
     packages=["nestedlogit"],
+    package_data={"nestedlogit": ["travel.csv"]},
     python_requires=">=3.9",
     # the oldest versions that the tests were run with
     install_requires=[

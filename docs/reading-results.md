@@ -4,39 +4,52 @@ This page explains what you get back after estimating a model. The example is th
 choice between air, train, bus and car by 210 travellers. The model has:
 
 - a constant for air, train and bus, compared with car (`a_air`, `a_train`, `a_bus`)
-- the cost of each trip (`gc`, which includes the value of travel time) and the waiting time (`ttme`)
-- household income, for air only (`inc`)
+- the cost of each trip (`b_cost`), which includes the value of travel time, and the
+  waiting time (`b_wait`)
+- household income, for air only (`b_income`)
 - a nest called `ground`, which groups train, bus and car.
-
-In the code below, `model` is this model and `data` is the table of travellers, with
-one row each.
 
 ## Estimate and look
 
 ```python
-result = model.fit()
+import nestedlogit as nl
+
+long = nl.load_travel()
+data = nl.long_to_wide(long, person="individual", alternative="mode", chosen="choice")
+
+utilities = {
+    "air": "a_air + b_cost*gc_air + b_wait*ttme_air + b_income*hinc",
+    "train": "a_train + b_cost*gc_train + b_wait*ttme_train",
+    "bus": "a_bus + b_cost*gc_bus + b_wait*ttme_bus",
+    "car": "b_cost*gc_car + b_wait*ttme_car",
+}
+
+model = nl.ChoiceModel(
+    utilities, choice="choice", nests={"ground": ["train", "bus", "car"]}
+)
+result = model.fit(data)
 print(result)
 ```
 
 ```text
-NestedLogitModel Model Results
-------------------------------
-         Model: NestedLogitModel
-   No. Choices:              210
-  Df Residuals:              203
-      Df Model:                7
-     Converged:              Yes
-Log-Likelihood:          -194.94
-------------------------------
-             value   std err         z     P>|z|    [0.025    0.975]
-  a_air     2.6718     1.042     2.563     0.010     0.629     4.715
-a_train     2.6217     0.548     4.782     0.000     1.547     3.696
-  a_bus     2.1431     0.486     4.407     0.000     1.190     3.096
-     gc    -0.0151     0.003    -4.529     0.000    -0.022    -0.009
-   ttme    -0.0598     0.014    -4.206     0.000    -0.088    -0.032
-    inc     0.0147     0.009     1.574     0.115    -0.004     0.033
- ground     0.5171     0.126    -3.823     0.000     0.270     0.765
-------------------------------
+ChoiceModel Model Results
+-------------------------
+         Model: ChoiceModel
+   No. Choices:         210
+  Df Residuals:         203
+      Df Model:           7
+     Converged:         Yes
+Log-Likelihood:     -194.94
+-------------------------
+              value   std err         z     P>|z|    [0.025    0.975]
+   a_air     2.6718     1.042     2.563     0.010     0.629     4.715
+  b_cost    -0.0151     0.003    -4.529     0.000    -0.022    -0.009
+  b_wait    -0.0598     0.014    -4.206     0.000    -0.088    -0.032
+b_income     0.0147     0.009     1.574     0.115    -0.004     0.033
+ a_train     2.6217     0.548     4.782     0.000     1.547     3.696
+   a_bus     2.1431     0.486     4.407     0.000     1.190     3.096
+  ground     0.5171     0.126    -3.823     0.000     0.270     0.765
+-------------------------
 z and P>|z| test nest parameters against 1 (no nesting), and the others against 0.
 Call use_nest_test to compare with ordinary logit.
 Call use_fit_null to get prsquared, llnull, and llr_pvalue.
@@ -76,7 +89,7 @@ the alternatives in the nest are to each other:
 
 So for a nest, "no effect" means 1, and `z` and `P>|z|` test against 1, not 0. Here λ is
 0.52 and its interval stays below 1: a traveller who gives up the train is more likely
-to turn to the bus or car than ordinary logit would say.
+to turn to the bus or car than ordinary logit would say. [Nests](nests.md) explains more.
 
 ## Use the numbers
 
@@ -90,18 +103,18 @@ print(result.estimates.round(4))
             value  std_err       z  p_value   lower   upper
 parameter
 a_air      2.6718   1.0423  2.5633   0.0104  0.6289  4.7147
+b_cost    -0.0151   0.0033 -4.5289   0.0000 -0.0216 -0.0085
+b_wait    -0.0598   0.0142 -4.2061   0.0000 -0.0876 -0.0319
+b_income   0.0147   0.0093  1.5742   0.1154 -0.0036  0.0329
 a_train    2.6217   0.5482  4.7822   0.0000  1.5472  3.6961
 a_bus      2.1431   0.4863  4.4068   0.0000  1.1899  3.0962
-gc        -0.0151   0.0033 -4.5289   0.0000 -0.0216 -0.0085
-ttme      -0.0598   0.0142 -4.2061   0.0000 -0.0876 -0.0319
-inc        0.0147   0.0093  1.5742   0.1154 -0.0036  0.0329
 ground     0.5171   0.1263 -3.8233   0.0001  0.2695  0.7646
 ```
 
 Look up a number by name:
 
 ```python
-cost = result.estimates.loc["gc", "value"]
+cost = result.estimates.loc["b_cost", "value"]
 print(round(cost, 4))
 ```
 
@@ -157,10 +170,6 @@ The train loses travellers, and the other three gain them. These are averages ov
 210 people in the table. They describe a market only if the table represents it. This one
 does not: it has too many air, train and bus travellers, on purpose.
 
-## If something goes wrong
+If a message stops you, look for it in [Troubleshooting](troubleshooting.md).
 
-- **A warning about convergence**: don't use the results. `model.fit(verbose=True)` shows
-  what the optimizer did.
-- **`n/a` instead of a standard error**: the text under the table says why.
-- **A message about a missing column in `predict`**: the new table lacks a column that the
-  model uses, or its name is different.
+Previous: [Writing a model](writing-models.md) | [Contents](README.md) | Next: [Nests](nests.md)

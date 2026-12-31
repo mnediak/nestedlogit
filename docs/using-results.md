@@ -14,6 +14,7 @@ their table, with one row each.
 ```python
 import nestedlogit as nl
 
+long = nl.load_travel()
 data = nl.long_to_wide(long, person="individual", alternative="mode", chosen="choice")
 
 utilities = {
@@ -149,10 +150,6 @@ gc_train  0.273 -0.866  0.413  0.446
 - **They mean "all else equal".** Rivals don't react, and nobody stops travelling unless
   the model has an alternative for that.
 
-## If something goes wrong
+If a message stops you, look for it in [Troubleshooting](troubleshooting.md).
 
-- **"is a coefficient"**: use the name of the column that it multiplies.
-- **"is always 0 or 1"**: 1% more of a yes-or-no variable has no meaning. Predict with 0
-  and with 1, and compare.
-- **"only one alternative has"**: the variable belongs to several alternatives, as income
-  can. Then no single one loses its customers. Use `elasticities`.
+Previous: [Nests](nests.md) | [Contents](README.md) | Next: [Money and comparison](money-and-comparison.md)

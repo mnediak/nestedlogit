@@ -7,6 +7,31 @@ from . import comparison, money, substitution
 
 
 class ModelResults:
+    """
+    The estimates, and what follows from them. Print the results for a
+    summary. Arrays are in the order of model.param_names.
+
+    model: the NestedLogitModel that was estimated.
+    params: the estimates. The table estimates has them with their names.
+    bse: standard errors.
+    tvalues, pvalues: tests against 1 for nest parameters, 0 for the others.
+    cov_params: covariance matrix of the estimates.
+    converged: False if the optimizer failed. Then use nothing else.
+    convergence_msg: what the optimizer said.
+    llf: log-likelihood.
+    aic, bic: information criteria. Lower is better.
+    nobs: number of rows.
+    num_choices: number of choices.
+    num_params: number of parameters.
+    num_estimated: how many of them the data determine, as used in aic, bic
+        and df_resid.
+    df_resid: num_choices less num_estimated.
+    undetermined: names of the parameters that the data do not determine.
+    at_bound: dict, each entry is (parameter: the bound that holds it).
+    fixed: names of the parameters whose bounds are equal.
+    tied: pairs of nest parameters (inner, outer) that are held equal.
+    """
+
     def __init__(
         self,
         model,
@@ -73,8 +98,10 @@ class ModelResults:
 
     def use_fit_null(self, *args, **kwargs):
         """
-        Calculates the stuff based on the results of model.fit_null.
-        llr_pvalue is NaN if the null model is not a special case of the model.
+        Compares with a model that has only constants. Sets null_results,
+        llnull (its log-likelihood), prsquared (McFadden's), llr and
+        llr_pvalue (the likelihood-ratio test). llr_pvalue is NaN if the null
+        model is not a special case of the model.
         """
         self.null_results = self.model.fit_null(*args, **kwargs)
         self.llnull = self.null_results.llf
@@ -119,6 +146,10 @@ class ModelResults:
             self.nest_llr_pvalue = scipy.stats.chi2.sf(self.nest_llr, df)
 
     def conf_int(self, alpha=0.05):
+        """
+        Array with the lower and upper confidence limits of each parameter.
+        alpha: 0.05 gives 95% intervals.
+        """
         q = scipy.stats.norm.ppf(1 - alpha / 2)
         lower = self.params - q * self.bse
         upper = self.params + q * self.bse
@@ -145,7 +176,16 @@ class ModelResults:
         )
 
     def predict(self, exog, which="mean", total_counts=None):
-        """Same as model.predict, with the estimated parameters."""
+        """
+        The probability of each alternative. DataFrame with the row labels of
+        exog and a column for each alternative. Its mean is the average.
+
+        exog: a table with every column that the model uses, such as the data
+            of the fit or a changed copy.
+        which: "mean", or "var" for the variance of the number of choices.
+        total_counts: number of choices in each row, to get numbers of choices
+            instead of probabilities.
+        """
         return self.model.predict(self.params, exog, which, total_counts)
 
     def elasticities(self, variable, data=None, total_counts=None):
@@ -219,6 +259,9 @@ class ModelResults:
         return self.summary()
 
     def summary(self, alpha=0.05):
+        """
+        The text that print shows. alpha: 0.05 gives 95% intervals.
+        """
         model_name = getattr(
             self.model, "title", self.model.__class__.__name__
         )
