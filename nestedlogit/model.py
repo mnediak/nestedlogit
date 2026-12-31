@@ -227,6 +227,13 @@ class ModelBase:
         """For each parameter, roughly its largest possible information."""
         return np.full(self.num_params, float(self.num_choices))
 
+    def _flat_directions(self):
+        """
+        The projection onto changes of the parameters that change no
+        probability, whatever the data.
+        """
+        return np.zeros((self.num_params, self.num_params))
+
     def _centered_information(self, params, free):
         """
         Returns (info, scale, shift): the information about q, where
@@ -929,8 +936,9 @@ class NestedLogitModel(ModelBase):
         """
         The mean square of the columns of each coefficient, but no more than
         10^4 times their variance, which a large offset doesn't change. 0 for
-        constants and nests: they don't need it, and it can stop the search
-        when a constant makes up for a large offset.
+        constants and nests: few need it, and it can stop the search
+        when a constant makes up for a large offset. _flat_directions is for
+        the constants that do need it.
         """
         names = list(self._attribute_classes())
         moments = {None: (0.0, 0.0)}
@@ -948,6 +956,29 @@ class NestedLogitModel(ModelBase):
             sizes.append(size)
         sizes += [0.0] * len(self.nest_params)
         return self.num_choices * np.array(sizes)
+
+    def _flat_directions(self):
+        """Among the constants: adding the same to every class, for example."""
+        offered = self._offered_classes()
+        constants = [
+            i
+            for i, (_, spec) in enumerate(self.coefs_l)
+            if list(spec) == [None]
+        ]
+        result = np.zeros((self.num_params, self.num_params))
+        if constants:
+            members = [
+                self._term_classes(self.coefs_l[i][1][None]) for i in constants
+            ]
+            uses = np.array(
+                [[float(c in m) for m in members] for c in offered]
+            )
+            # only differences between classes matter
+            uses -= uses.mean(axis=0)
+            flat = np.eye(len(constants)) - np.linalg.pinv(uses) @ uses
+            flat[np.abs(flat) < 1e-9] = 0.0
+            result[np.ix_(constants, constants)] = flat
+        return result
 
     def _centered_information(self, params, free):
         """

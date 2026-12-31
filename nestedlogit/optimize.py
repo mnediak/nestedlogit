@@ -54,6 +54,9 @@ class _Callback(ad.Callback):
 # Curvature added for the optimizer, relative to model._curvature_scale(). It
 # must exceed the rounding errors, but be too small to slow down the search.
 EXTRA_CURVATURE = 1e-15
+# The same for model._flat_directions(), relative to the number of choices. It
+# can be larger, because it leaves all other directions alone.
+FLAT_CURVATURE = 1e-8
 
 # print nothing, not even the banner
 SILENT = {"print_level": 0, "sb": "yes"}
@@ -84,6 +87,8 @@ def maximize(
     rows, cols = map(np.array, lower.get_triplet())
     extra = EXTRA_CURVATURE * model._curvature_scale()[cols]
     extra[rows != cols] = 0.0
+    flat = model._flat_directions()[rows, cols]
+    extra += FLAT_CURVATURE * model.num_choices * flat
     errors = []
     values = {}
 

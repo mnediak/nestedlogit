@@ -156,6 +156,7 @@ def test_blanks_and_chunks(travel):
     )
     with pytest.warns(UserWarning, match="do not determine"):
         result = model.fit(ipopt_options=QUIET)
+    assert result.converged
     assert result.undetermined == ["a_air", "a_train", "a_bus", "a_car"]
     assert np.isfinite(result.bse[model.param_names.index("gc")])
 

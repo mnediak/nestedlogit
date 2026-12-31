@@ -19,6 +19,7 @@ class Flat:
     """The curvature of the second parameter is a rounding error."""
 
     num_params = 2
+    num_choices = 100
     param_names = ["a", "b"]
     _loglike_casadi_funcs = (None, None, None, ad.Sparsity.lower(2))
 
@@ -28,6 +29,9 @@ class Flat:
     def _curvature_scale(self):
         return np.array([100.0, 100.0])
 
+    def _flat_directions(self):
+        return np.zeros((2, 2))
+
     def loglike(self, x):
         return -50 * (x[0] - 3) ** 2
 
@@ -36,6 +40,47 @@ class Flat:
 
     def hessian(self, x, sparse_out, tril):
         return scipy.sparse.csc_matrix([[-100.0, 0.0], [1e-30, -self.noise]])
+
+
+class FlatSum:
+    """Only x[0] - x[1] matters. The curvature of the sum is an error."""
+
+    num_params = 2
+    num_choices = 100
+    param_names = ["a", "b"]
+    _loglike_casadi_funcs = (None, None, None, ad.Sparsity.lower(2))
+
+    def __init__(self, noise):
+        self.noise = noise
+
+    def _curvature_scale(self):
+        return np.zeros(2)
+
+    def _flat_directions(self):
+        return np.full((2, 2), 0.5)
+
+    def loglike(self, x):
+        return -50 * (x[0] - x[1] - 3) ** 2
+
+    def score(self, x):
+        slope = -100 * (x[0] - x[1] - 3)
+        return np.array([slope, -slope]) + 1e-13
+
+    def hessian(self, x, sparse_out, tril):
+        steep = -100.0 - self.noise
+        return scipy.sparse.csc_matrix([[steep, 0.0], [100.0, steep]])
+
+
+@pytest.mark.parametrize("noise", [2e-14, 1e-13, -1e-13])
+def test_rounding_errors_in_a_sum(noise):
+    """As with one constant too many. The errors are made up here too."""
+    inf = np.full(2, np.inf)
+    params, converged, _ = maximize(
+        FlatSum(noise), np.zeros(2), -inf, inf, ipopt_options=QUIET
+    )
+    assert converged
+    assert params[0] - params[1] == pytest.approx(3)
+    assert abs(params.sum()) < 1e-3
 
 
 @pytest.mark.parametrize("noise", [1e-30, 1e-20, 1e-16])
@@ -129,17 +174,84 @@ def test_bound_and_large_offset(travel, seed):
     assert got.llf == pytest.approx(want.llf, abs=1e-5)
 
 
-@pytest.mark.parametrize("seed", range(5))
-def test_one_constant_too_many(travel, seed):
-    """The constants get no extra curvature; they must do without it."""
-    df = travel.sample(210, replace=True, random_state=seed)
-    df = df.reset_index(drop=True)
-    want = make_model(df, NESTS, TRAVEL_COEFS).fit()
-    coefs = {**TRAVEL_COEFS, "a_car": {None: ["car"]}}
-    with pytest.warns(UserWarning, match="do not determine"):
-        got = make_model(df, NESTS, coefs).fit(ipopt_options={"max_iter": 200})
+TOO_MANY = {
+    "every": {"a_car": {None: ["car"]}},
+    "twice": {"again": {None: ["bus"]}},
+    "nest": {"a_pub": {None: ["pub"]}},
+    "all": {"a_all": {None: MODES}},
+}
+
+
+@pytest.mark.filterwarnings("ignore:.*is binding")
+@pytest.mark.parametrize("nests", [NESTS, DEEP], ids=["nest", "deep"])
+@pytest.mark.parametrize("extra", TOO_MANY.values(), ids=TOO_MANY)
+def test_one_constant_too_many(travel, nests, extra):
+    """Without extra curvature, constants of hundreds are common."""
+    for seed in range(10):
+        df = travel.sample(210, replace=True, random_state=seed)
+        df = df.reset_index(drop=True)
+        want = make_model(df, nests, TRAVEL_COEFS).fit()
+        model = make_model(df, nests, {**TRAVEL_COEFS, **extra})
+        with pytest.warns(UserWarning, match="do not determine"):
+            got = model.fit(ipopt_options={"max_iter": 200})
+        assert got.converged
+        assert got.llf == pytest.approx(want.llf, abs=1e-5)
+        assert np.abs(got.params).max() < 20
+        for name, value in zip(want.model.param_names, want.params):
+            if not name.startswith("a_"):
+                k = model.param_names.index(name)
+                assert got.params[k] == pytest.approx(value, rel=1e-3)
+
+
+@pytest.mark.filterwarnings("ignore:.*")
+@pytest.mark.parametrize("limits", [(-1.0, 1.0), (2.0, 2.0)])
+def test_one_constant_too_many_with_bounds(travel, limits):
+    """Much more extra curvature would stop these."""
+    want = make_model(travel, NESTS, TRAVEL_COEFS).fit()
+    coefs = {**TRAVEL_COEFS, **TOO_MANY["every"]}
+    low, high = limits
+    got = make_model(travel, NESTS, coefs).fit(
+        lbx={"a_car": low}, ubx={"a_car": high}
+    )
     assert got.converged
     assert got.llf == pytest.approx(want.llf, abs=1e-5)
+
+
+@pytest.mark.parametrize(
+    "extra, count",
+    [
+        ({}, 0),
+        (TOO_MANY["every"], 1),
+        (TOO_MANY["twice"], 1),
+        (TOO_MANY["nest"], 1),
+        ({**TOO_MANY["every"], **TOO_MANY["nest"]}, 2),
+        ({"inc": {"hinc": MODES}}, 0),  # has its own extra curvature
+        ({"mixed": {None: ["car"], "hinc": ["air"]}}, 0),
+    ],
+)
+def test_flat_directions(travel, extra, count):
+    model = make_model(travel, DEEP, {**TRAVEL_COEFS, **extra})
+    flat = model._flat_directions()
+    assert np.trace(flat) == pytest.approx(count)
+    assert flat.any() == (count > 0)  # exactly 0 for an ordinary model
+    np.testing.assert_allclose(flat @ flat, flat, atol=1e-12)
+    params = np.linspace(0.1, 0.9, model.num_params)
+    params[model.param_names.index("ttme")] = -0.01
+    np.testing.assert_allclose(model.hessian(params) @ flat, 0, atol=1e-9)
+    np.testing.assert_allclose(model.score(params) @ flat, 0, atol=1e-9)
+
+
+def test_constant_of_an_alternative_that_is_never_offered(travel):
+    travel = travel[travel["air"] == 0].reset_index(drop=True)
+    travel["has_air"] = 0.0
+    model = make_model(
+        travel, NESTS, TRAVEL_COEFS, availability_vars={"air": "has_air"}
+    )
+    # a_air matters for nobody, and then a_train and a_bus are not too many
+    k = model.param_names.index("a_air")
+    want = np.zeros((model.num_params, model.num_params))
+    want[k, k] = 1
+    np.testing.assert_allclose(model._flat_directions(), want, atol=1e-12)
 
 
 def test_coefficient_without_columns(travel):

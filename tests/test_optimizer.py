@@ -18,6 +18,7 @@ class Quadratic:
     """Largest at best. The curvature Q is not diagonal."""
 
     num_params = 3
+    num_choices = 1
     param_names = ["a", "b", "c"]
     Q = np.array([[4.0, 1.0, 0.5], [1.0, 3.0, 0.2], [0.5, 0.2, 2.0]])
     best = np.array([3.0, 1.0, -2.0])
@@ -28,6 +29,9 @@ class Quadratic:
 
     def _curvature_scale(self):
         return np.ones(3)
+
+    def _flat_directions(self):
+        return np.zeros((3, 3))
 
     def loglike(self, x):
         self.points.append(tuple(x))
