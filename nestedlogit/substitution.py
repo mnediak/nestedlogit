@@ -5,7 +5,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from .data import column_names, to_float_array
+from .data import as_frame, column_names, to_float_array
 from .util import name_hint
 
 # The largest change in a utility. The error of a central difference is near
@@ -78,7 +78,7 @@ class _Demand:
                 "Pass a table with named columns, such as a DataFrame, not a "
                 f"{type(data).__name__}"
             )
-        self.df = pd.DataFrame(data)
+        self.df = as_frame(data)
         self.total_counts = total_counts
         self.now = self._total(self.df)
 
@@ -162,7 +162,13 @@ def elasticities(result, variable, data, total_counts):
     rows = []
     for column in columns:
         seen = to_float_array(fitted[[column]])
-        if np.isin(seen[~np.isnan(seen)], (0, 1)).all():
+        if not np.nan_to_num(seen).any():
+            warnings.warn(
+                f"'{column}' is 0 in every row, so a rise of 1% changes "
+                "nothing",
+                stacklevel=3,
+            )
+        elif np.isin(seen[~np.isnan(seen)], (0, 1)).all():
             warnings.warn(
                 f"'{column}' is always 0 or 1, so a rise of 1% has no "
                 "meaning. Compare two predictions instead",

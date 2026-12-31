@@ -48,7 +48,7 @@ def by_mode(prefix):
     return {prefix + m: [m] for m in MODES}
 
 
-@pytest.mark.filterwarnings("ignore:.*has no siblings")
+@pytest.mark.filterwarnings("ignore:.*can't determine its lambda")
 @pytest.mark.parametrize(
     "extra, nests, undetermined",
     [

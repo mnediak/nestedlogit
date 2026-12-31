@@ -79,7 +79,7 @@ def test_indexed_data(travel):
     np.testing.assert_array_equal(got.get_data(20, 70), data.get_data(20, 70))
 
 
-@pytest.mark.filterwarnings("ignore:.*has no siblings")
+@pytest.mark.filterwarnings("ignore:.*can't determine its lambda")
 def test_warnings_are_not_repeated(travel):
     model = make_model(travel, {"solo": ["air"]}, TRAVEL_COEFS)
     saved = pickle.dumps(model)

@@ -71,7 +71,7 @@ def test_one_degree_of_freedom_per_lambda(travel, nests, nest_params, df):
     )
 
 
-@pytest.mark.filterwarnings("ignore:.*has no siblings")
+@pytest.mark.filterwarnings("ignore:.*can't determine its lambda")
 def test_undetermined_and_fixed_lambdas_do_not_count(travel):
     nests = {"solo": ["air"], **DEEP}
     fixed = {"ground": 1}
@@ -126,16 +126,16 @@ def test_no_p_value_without_convergence(travel):
 def test_summary_explains_the_tests(travel):
     result = fit(travel, GROUND)
     text = " ".join(result.summary().split())
-    assert "test nest parameters against 1 (no nesting)" in text
-    assert "Call use_nest_test" in text
+    assert "test each lambda against 1 (no nesting)" in text
+    assert "result.compare(other)" in text
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         result.use_nest_test(QUIET)
     text = " ".join(result.summary().split())
     assert "LL-No Nests: -199.98 Nest LLR p-value: 0.005910" in text
-    assert "Call use_nest_test" not in text
+    assert "result.compare" not in text
     logit = fit(travel, {}).summary()
-    assert "against 1" not in logit and "use_nest_test" not in logit
+    assert "against 1" not in logit and "nests" not in logit
 
 
 def test_model_with_nests_but_no_coefficients(travel):

@@ -6,6 +6,26 @@ import warnings
 from . import comparison, money, substitution
 
 
+# attributes that a result has besides those of the class
+AFTER_FIT = (
+    *["model", "params", "cov_params", "converged", "convergence_msg"],
+    *["undetermined", "at_bound", "tied", "fixed", "bounds"],
+    *["llf", "nobs", "num_choices", "num_params", "num_estimated"],
+    *["df_resid", "aic", "bic", "bse", "tvalues", "pvalues"],
+    *["null_results", "no_nest_results"],
+)
+# those that a method adds
+ADDED = {
+    **dict.fromkeys(
+        ["llnull", "llr", "llr_pvalue", "null_is_nested", "prsquared"],
+        "use_fit_null",
+    ),
+    **dict.fromkeys(
+        ["nest_llr", "nest_llr_df", "nest_llr_pvalue"], "use_nest_test"
+    ),
+}
+
+
 class ModelResults:
     """
     The estimates, and what follows from them. Print the results for a
@@ -95,6 +115,13 @@ class ModelResults:
 
         self.null_results = None
         self.no_nest_results = None
+
+    def __getattr__(self, name):
+        """Only for names that don't exist (yet)."""
+        text = f"The results have no '{name}'"
+        if name in ADDED:
+            text += f" yet. Call result.{ADDED[name]}() first"
+        raise AttributeError(text)
 
     def use_fit_null(self, *args, **kwargs):
         """
@@ -258,6 +285,19 @@ class ModelResults:
     def __repr__(self):
         return self.summary()
 
+    def _count_text(self):
+        if self.num_estimated == self.num_params:
+            return str(self.num_params)
+        return f"{self.num_estimated} of {self.num_params}"
+
+    def _label(self, name):
+        """How the summary names a parameter: a lambda has a nest's name."""
+        nests = getattr(self.model, "nest_params", {}).get(name)
+        if nests is None:
+            return name
+        # not the letter, which some Windows consoles can't print
+        return f"lambda of {name}" if name in nests else f"{name} (lambda)"
+
     def summary(self, alpha=0.05):
         """
         The text that print shows. alpha: 0.05 gives 95% intervals.
@@ -265,22 +305,20 @@ class ModelResults:
         model_name = getattr(
             self.model, "title", self.model.__class__.__name__
         )
-        toret = [model_name + " Model Results"]
+        toret = [model_name + " results"]
         toret.append("-" * len(toret[0]))
 
         info_list = [
-            ("Model:", model_name),
-            ("No. Choices:", f"{self.num_choices:.12g}"),
-            ("Df Residuals:", f"{self.df_resid:.12g}"),
-            ("Df Model:", self.num_estimated),
+            ("Choices:", f"{self.num_choices:.12g}"),
+            ("Parameters:", self._count_text()),
             ("Converged:", "Yes" if self.converged else "No"),
             ("Log-Likelihood:", "%8.5g" % self.llf),
         ]
         if self.nobs != self.num_choices:
-            info_list.insert(1, ("No. Rows:", self.nobs))
+            info_list.insert(1, ("Rows:", self.nobs))
         if self.null_results is not None:
             null_res_info = [
-                ("Pseudo R-squ.:", "%#6.4g" % self.prsquared),
+                ("Pseudo R-squared:", "%#6.4g" % self.prsquared),
                 ("LL-Null:", "%#8.5g" % self.llnull),
                 (
                     "LLR p-value:",
@@ -311,7 +349,7 @@ class ModelResults:
             f"[{alpha / 2}",
             f"{1 - alpha / 2}]",
         ]
-        pnames = self.model.param_names
+        pnames = [self._label(name) for name in self.model.param_names]
         cint = self.conf_int(alpha=alpha)
         param_info = [
             (
@@ -344,12 +382,13 @@ class ModelResults:
             )
         if self.model.null_values.any():
             toret.append(
-                "z and P>|z| test nest parameters against 1 (no nesting), and "
-                "the others against 0."
+                "z and P>|z| test each lambda against 1 (no nesting), and the "
+                "others against 0."
             )
             if self.no_nest_results is None:
                 toret.append(
-                    "Call use_nest_test to compare with ordinary logit."
+                    "To test the nests, fit the model without them and call "
+                    "result.compare(other)."
                 )
         for inner, outer in self.tied:
             toret.append(f"{inner} and {outer} are treated as one parameter.")
@@ -367,7 +406,8 @@ class ModelResults:
             )
         if self.null_results is None:
             toret.append(
-                "Call use_fit_null to get prsquared, llnull, and llr_pvalue."
+                "For the pseudo R-squared, call result.use_fit_null() and "
+                "print again."
             )
         elif not self.null_is_nested:
             toret.append(

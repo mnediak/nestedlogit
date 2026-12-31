@@ -32,27 +32,25 @@ print(result)
 ```
 
 ```text
-ChoiceModel Model Results
--------------------------
-         Model: ChoiceModel
-   No. Choices:         210
-  Df Residuals:         203
-      Df Model:           7
-     Converged:         Yes
-Log-Likelihood:     -194.94
--------------------------
-              value   std err         z     P>|z|    [0.025    0.975]
-   a_air     2.6718     1.042     2.563     0.010     0.629     4.715
-  b_cost    -0.0151     0.003    -4.529     0.000    -0.022    -0.009
-  b_wait    -0.0598     0.014    -4.206     0.000    -0.088    -0.032
-b_income     0.0147     0.009     1.574     0.115    -0.004     0.033
- a_train     2.6217     0.548     4.782     0.000     1.547     3.696
-   a_bus     2.1431     0.486     4.407     0.000     1.190     3.096
-  ground     0.5171     0.126    -3.823     0.000     0.270     0.765
--------------------------
-z and P>|z| test nest parameters against 1 (no nesting), and the others against 0.
-Call use_nest_test to compare with ordinary logit.
-Call use_fit_null to get prsquared, llnull, and llr_pvalue.
+ChoiceModel results
+-------------------
+       Choices:      210
+    Parameters:        7
+     Converged:      Yes
+Log-Likelihood:  -194.94
+-------------------
+                      value   std err         z     P>|z|    [0.025    0.975]
+           a_air     2.6718     1.042     2.563     0.010     0.629     4.715
+          b_cost    -0.0151     0.003    -4.529     0.000    -0.022    -0.009
+          b_wait    -0.0598     0.014    -4.206     0.000    -0.088    -0.032
+        b_income     0.0147     0.009     1.574     0.115    -0.004     0.033
+         a_train     2.6217     0.548     4.782     0.000     1.547     3.696
+           a_bus     2.1431     0.486     4.407     0.000     1.190     3.096
+lambda of ground     0.5171     0.126    -3.823     0.000     0.270     0.765
+-------------------
+z and P>|z| test each lambda against 1 (no nesting), and the others against 0.
+To test the nests, fit the model without them and call result.compare(other).
+For the pseudo R-squared, call result.use_fit_null() and print again.
 ```
 
 In a notebook, `result` on the last line of a cell shows the same thing.
@@ -81,7 +79,7 @@ In this example:
 
 ## The nest is different
 
-The row `ground` is not an effect on utility. It is λ, a number that says how similar
+The row `lambda of ground` is not an effect on utility. It is λ (lambda), a number that says how similar
 the alternatives in the nest are to each other:
 
 - λ = 1: the nest makes no difference, and the model is ordinary logit.
@@ -93,7 +91,8 @@ to turn to the bus or car than ordinary logit would say. [Nests](nests.md) expla
 
 ## Use the numbers
 
-`result.estimates` is a pandas table with the same numbers, not rounded:
+`result.estimates` is a pandas table with the same numbers, not rounded. There λ has only
+the name of the nest, `ground`:
 
 ```python
 print(result.estimates.round(4))

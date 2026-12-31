@@ -12,12 +12,15 @@ from . import formula
 from .data import (
     AbstractModelData,
     SimpleModelData,
+    as_frame,
     column_name,
     column_names,
+    label_text,
     to_dataframe,
 )
 from .model import NestedLogitModel
 from .nestspec import NestSpec
+from .results import AFTER_FIT, ModelResults
 from .util import invert_information, name_hint, nearly_same
 
 
@@ -61,7 +64,7 @@ class WrittenModel(NestedLogitModel):
                 "Pass a table with the columns that the utilities use, not a "
                 f"{type(exog).__name__}"
             )
-        df = pd.DataFrame(exog)
+        df = as_frame(exog)
         known = column_names(df)
         needed = self._needed_columns()
         missing = [name_hint(n, known) for n in needed if n not in known]
@@ -118,6 +121,13 @@ class ChoiceModel:
             raise ValueError(
                 "utilities must be a dict, such as {'bus': 'b_cost*cost_bus'}"
             )
+        for name, value, example in [
+            ("nests", nests, "{'public': ['train', 'bus']}"),
+            ("availability", availability, "{'car': 'has_car'}"),
+            ("nest_params", nest_params, "{'lam': ['public', 'private']}"),
+        ]:
+            if not isinstance(value, Mapping):
+                raise ValueError(f"{name} must be a dict, such as {example}")
         self.utilities = dict(utilities)
         self.nests = {
             nest: members if isinstance(members, str) else list(members)
@@ -131,6 +141,17 @@ class ChoiceModel:
             self.choice = dict(choice)
         self._check_names()
         self._trees = self._collect(formula.parse)
+
+    def __getattr__(self, name):
+        """Only for names that don't exist: says where results are."""
+        if not name.startswith("_"):
+            if name in AFTER_FIT or hasattr(ModelResults, name):
+                raise AttributeError(
+                    f"'{name}' belongs to the results, not to the model. Keep "
+                    f"what fit returns: result = model.fit(data), and then "
+                    f"use result.{name}"
+                )
+        raise AttributeError(f"ChoiceModel has no attribute '{name}'")
 
     def _check_names(self):
         messages = [
@@ -146,6 +167,12 @@ class ChoiceModel:
             if not isinstance(members, str)
             for name in members
             if name not in known
+        ]
+        messages += [
+            f"Nest '{nest}' contains '{nest}'. Give the nest a name that is "
+            f"not an alternative, such as '{nest}_nest'"
+            for nest, members in self.nests.items()
+            if nest in members and not isinstance(members, str)
         ]
         messages += [
             f"availability has {name_hint(name, self.alternatives)}, which "
@@ -247,9 +274,17 @@ class ChoiceModel:
         texts = dict.fromkeys(t for spec in coefs.values() for t in spec)
         choice = self._choice_columns()
         separate = isinstance(choice, dict)
+        if not separate and choice in df.columns:
+            chosen = set(df[choice].dropna().map(label_text))
+            nests = [name for name in self.nests if name in chosen]
+            if nests:
+                raise ValueError(
+                    f"{nests} was chosen in the data, but is the name of a "
+                    "nest. Give the nest a name that is not an alternative"
+                )
         with warnings.catch_warnings():
             # already given when the ChoiceModel was made
-            warnings.filterwarnings("ignore", ".*has no siblings")
+            warnings.filterwarnings("ignore", ".*can't determine its lambda")
             return WrittenModel(
                 df,
                 [t for t in texts if t is not None and t not in df.columns],

@@ -16,7 +16,7 @@ pytestmark = pytest.mark.filterwarnings(
     "ignore:The data do not determine",
     "ignore:.*is held at",
     "ignore:.*is binding",
-    "ignore:.*has no siblings",
+    "ignore:.*can't determine its lambda",
 )
 
 
@@ -133,5 +133,5 @@ def test_every_parameter_is_fixed(travel):
 def test_summary_says_what_is_counted(travel):
     result = fit(travel, {}, ALL_CONSTANTS)
     lines = [" ".join(s.split()) for s in result.summary().split("\n")]
-    assert "Df Model: 5" in lines and "Df Residuals: 205" in lines
+    assert "Parameters: 5 of 6" in lines and result.df_resid == 205
     assert "count 5 of the 6 parameters" in lines[-1]

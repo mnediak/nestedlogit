@@ -182,7 +182,7 @@ def random_tree(rng, names):
     return nests
 
 
-@pytest.mark.filterwarnings("ignore:.*no siblings")
+@pytest.mark.filterwarnings("ignore:.*can't determine its lambda")
 @pytest.mark.parametrize("seed", range(40))
 def test_matched_trees_give_the_same_probabilities(seed):
     """
@@ -230,7 +230,7 @@ def test_matched_trees_give_the_same_probabilities(seed):
 def test_nests_that_make_no_difference():
     df = {f"x_{c}": np.arange(3.0) for c in "abc"}
     df.update({c: np.ones(3) for c in "abc"})
-    with pytest.warns(UserWarning, match="no siblings"):
+    with pytest.warns(UserWarning, match="can't determine its lambda"):
         odd = nl.NestedLogitModel(
             df, list("abc"), nests={"one": ["a"], "n": ["b", "c"], "m": ["n"]}
         )

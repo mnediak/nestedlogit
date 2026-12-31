@@ -58,7 +58,7 @@ class NestSpec:
                 )
             node.count = 1  # temp mark
             if len(node.children) == 1:
-                warnings.warn(f"{node.children[0].name} has no siblings")
+                warnings.warn(self._only_child(node))
             for child in node.children:
                 act_on_node(child, node)
 
@@ -71,6 +71,16 @@ class NestSpec:
         for i in range(len(self.nodes)):
             self.nodes[i].count = 0.0
             self.nodes[i].i = i
+
+    def _only_child(self, node):
+        child = node.children[0].name
+        if self.num_classes == 1 and node is self.root:
+            return f"There is only one alternative, '{child}'"
+        if node is self.root:
+            text = f"Nest '{child}' contains every alternative"
+        else:
+            text = f"Nest '{node.name}' has only one member, '{child}'"
+        return f"{text}, so the data can't determine its lambda"
 
     def __init__(self):
         self._basic_init()

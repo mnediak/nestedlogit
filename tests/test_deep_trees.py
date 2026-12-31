@@ -36,7 +36,7 @@ def test_three_levels_match_reference(travel, nests, target):
 def test_four_levels_match_reference(travel):
     nests = {"a": ["train", "bus"], "b": ["a", "car"], "c": ["b", "air"]}
     lam = {"a": 0.3, "b": 0.5, "c": 0.8}
-    with pytest.warns(UserWarning, match="no siblings"):
+    with pytest.warns(UserWarning, match="can't determine its lambda"):
         model = make_model(travel, nests, TRAVEL_COEFS)
     want = reference_probs(travel_utilities(travel), nests, lam)
     got = predict(model, travel, {**TRAVEL_PARAMS, **lam})

@@ -178,7 +178,7 @@ def test_fit_options_and_silence(data, capfd):
 def test_summary_and_pickle(data):
     changes = {"air": "a_air + gc*log(gc_air)"}
     result = written(changes, {}).fit(data)
-    assert result.summary().startswith("ChoiceModel Model Results")
+    assert result.summary().startswith("ChoiceModel results\n")
     again = pickle.loads(pickle.dumps(result))
     pd.testing.assert_frame_equal(again.predict(data), result.predict(data))
 

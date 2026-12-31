@@ -106,7 +106,7 @@ def test_fixed_parameter(travel):
     assert np.isfinite([table(result)[n][1] for n in others]).all()
 
 
-@pytest.mark.filterwarnings("ignore:.*has no siblings")
+@pytest.mark.filterwarnings("ignore:.*can't determine its lambda")
 def test_fixed_parameter_that_the_data_do_not_determine(travel):
     """A nest with one alternative is harmless if its lambda is fixed."""
     nests = {**NESTS, "solo": ["air"]}

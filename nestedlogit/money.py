@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import scipy.stats
 
+from .data import as_frame
 from .substitution import attribute_users, check_predictable
 from .util import name_hint
 
@@ -145,7 +146,8 @@ def consumer_surplus(result, after, cost, before):
         before = model._fitted_table()[0]
         labels = model._fitted_labels()
     else:
-        labels = pd.DataFrame(before).index
+        before = as_frame(before)
+        labels = before.index
     if len(before if labels is None else labels) != len(new):
         raise ValueError(
             f"The two tables have {len(before)} and {len(new)} rows. They "

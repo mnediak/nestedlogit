@@ -1,5 +1,6 @@
 import abc
 from collections import Counter
+from collections.abc import Mapping
 import numpy as np
 import pandas as pd
 
@@ -18,12 +19,24 @@ def column_names(df):
     return [column_name(name) for name in df.columns]
 
 
+def as_frame(data):
+    """pd.DataFrame(data), with a clear message for {"cost": 1}."""
+    if isinstance(data, Mapping) and data:
+        if all(np.ndim(value) == 0 for value in data.values()):
+            name, value = next(iter(data.items()))
+            raise ValueError(
+                "Each column needs a list with a value for each row, even if "
+                f"there is one row: {{{name!r}: [{value!r}], ...}}"
+            )
+    return pd.DataFrame(data)
+
+
 def to_dataframe(data):
     """Sets df = pd.DataFrame(data), and then cleans up df.columns so it
     is a list of unique strings (instead of a MultiIndex, being a generator,
     or containing ints or something else). Duplicate names raise ValueError.
     """
-    df = pd.DataFrame(data)
+    df = as_frame(data)
     cols = column_names(df)
     repeated = [c for c, n in Counter(cols).items() if n > 1]
     if repeated:
@@ -74,6 +87,8 @@ def to_float_array(data):
                 df.iloc[:, [i]].to_numpy(dtype=np.float64, na_value=np.nan)
             except (TypeError, ValueError) as error:
                 messages.append(f"Column '{name}' must be numbers: {error}")
+                if df.iloc[:, i].nunique() <= 2:
+                    messages[-1] += ". For yes and no, use 1 and 0"
         if not messages:
             raise
         raise ValueError("\n".join(messages)) from None

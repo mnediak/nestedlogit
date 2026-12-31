@@ -16,7 +16,13 @@ def ad_available_logsumexp(u, z, none_available):
 
 def name_hint(name, known):
     """repr of an unknown name, with the most similar known name if any."""
-    close = difflib.get_close_matches(str(name), map(str, known), n=1)
+    known = [str(other) for other in known]
+    lower = str(name).lower()
+    close = [other for other in known if other.lower() == lower]
+    # letters in the wrong order, such as bsu for bus
+    close = close or [o for o in known if sorted(o) == sorted(str(name))]
+    # more than the default of 0.6, at which car is similar to air
+    close = close or difflib.get_close_matches(str(name), known, 1, 0.7)
     return repr(name) + (f" (did you mean {close[0]!r}?)" if close else "")
 
 

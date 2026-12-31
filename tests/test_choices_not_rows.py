@@ -21,7 +21,8 @@ def shown(result):
 def test_one_choice_per_row(travel):
     result = fit(travel)
     lines = shown(result)
-    assert "No. Choices: 210" in lines and "Df Residuals: 204" in lines
+    assert "Choices: 210" in lines and "Parameters: 6" in lines
+    assert result.df_resid == 204
     assert not any("Rows" in line for line in lines)
 
 
@@ -31,8 +32,8 @@ def test_rows_without_choices(travel):
     assert (result.nobs, result.num_choices) == (420, 210)
     assert result.df_resid == result.model.df_resid == 204
     lines = shown(result)
-    assert "No. Choices: 210" in lines and "Df Residuals: 204" in lines
-    assert "No. Rows: 420" in lines
+    assert "Choices: 210" in lines and "Parameters: 6" in lines
+    assert "Rows: 420" in lines
 
 
 def test_grouping_choices_changes_nothing(travel):
@@ -41,12 +42,12 @@ def test_grouping_choices_changes_nothing(travel):
     grouped = fit(travel.assign(**{m: 3 * travel[m] for m in MODES}))
     assert apart.df_resid == grouped.df_resid == 624
     np.testing.assert_allclose(grouped.bse, apart.bse, rtol=1e-4)
-    assert "No. Rows: 210" in shown(grouped)
+    assert "Rows: 210" in shown(grouped)
 
 
 def test_large_and_fractional_numbers(travel):
     large = fit(travel.assign(**{m: 1e5 * travel[m] for m in MODES}))
-    assert "No. Choices: 21000000" in shown(large)
+    assert "Choices: 21000000" in shown(large)
     half = fit(travel.assign(**{m: travel[m] / 4 for m in MODES}))
-    assert "No. Choices: 52.5" in shown(half)
+    assert "Choices: 52.5" in shown(half)
     assert half.df_resid == pytest.approx(46.5)
