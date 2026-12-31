@@ -29,6 +29,7 @@ def test_pages_are_found():
     assert names >= {
         "preparing-data.md",
         "reading-results.md",
+        "using-results.md",
         "writing-models.md",
     }
 

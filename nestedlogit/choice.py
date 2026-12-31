@@ -34,6 +34,19 @@ class WrittenModel(NestedLogitModel):
         """expressions: the attributes that are not columns of df."""
         self.expressions = list(expressions)
         super().__init__(self._with_expressions(df), *args, **kwargs)
+        self._table = df[self._needed_columns()]
+
+    def _needed_columns(self):
+        behind = [self._columns_behind(name) for name in self.exog_names]
+        return list(dict.fromkeys(sum(behind, [])))
+
+    def _columns_behind(self, exog_name):
+        if exog_name not in self.expressions:
+            return [exog_name]
+        return formula.names(formula.parse(exog_name))
+
+    def _fitted_table(self):
+        return self._table, super()._fitted_table()[1]
 
     def _with_expressions(self, df):
         new = {text: formula.evaluate(text, df) for text in self.expressions}
@@ -47,10 +60,7 @@ class WrittenModel(NestedLogitModel):
             )
         df = pd.DataFrame(exog)
         known = column_names(df)
-        needed = [n for n in self.exog_names if n not in self.expressions]
-        for text in self.expressions:
-            needed += formula.names(formula.parse(text))
-        needed = list(dict.fromkeys(needed))
+        needed = self._needed_columns()
         missing = [name_hint(n, known) for n in needed if n not in known]
         if missing:
             raise ValueError(

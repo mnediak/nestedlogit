@@ -3,6 +3,8 @@ import pandas as pd
 import scipy.stats
 import warnings
 
+from . import substitution
+
 
 class ModelResults:
     def __init__(
@@ -145,6 +147,38 @@ class ModelResults:
     def predict(self, exog, which="mean", total_counts=None):
         """Same as model.predict, with the estimated parameters."""
         return self.model.predict(self.params, exog, which, total_counts)
+
+    def elasticities(self, variable, data=None, total_counts=None):
+        """
+        The change in the demand for each alternative, in percent, when a
+        variable rises by 1% for everyone. DataFrame with a row for each
+        column that changes, and a column for each alternative.
+
+        variable: a column that the utilities use, or the common start of
+            several: "cost" for "cost_bus" and "cost_car". They change one at
+            a time. Or a list of columns.
+        data: a table as in predict. None means the data of the fit.
+        total_counts: as in predict. For the data of the fit, None means the
+            number of choices in each row.
+
+        Demand is the sum of the predicted choices, so the result describes a
+        market only if the table represents it. Use a table with one row for
+        the elasticities of one person.
+        """
+        return substitution.elasticities(self, variable, data, total_counts)
+
+    def diversion(self, variable, data=None, total_counts=None):
+        """
+        Where the customers go that an alternative loses, when its variable
+        changes slightly, by the same amount for everyone. DataFrame with a
+        row for each alternative that loses them and a column for each one
+        that gains them, as fractions of the loss. Each row adds to 1.
+
+        variable: as in elasticities, such as "cost" for "cost_bus" and
+            "cost_car". Each column must belong to one alternative.
+        data, total_counts: as in elasticities.
+        """
+        return substitution.diversion(self, variable, data, total_counts)
 
     def __repr__(self):
         return self.summary()

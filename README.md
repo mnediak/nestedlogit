@@ -21,5 +21,8 @@ become code.
 [Reading the results](docs/reading-results.md) explains the output, and how to
 export it and predict with it.
 
+[Using the results](docs/using-results.md) shows how demand responds to a price, and
+where lost customers go.
+
 ### How to run the examples
 Run `pip install ".[examples]"` and then `python examples/mnlogit.py`.

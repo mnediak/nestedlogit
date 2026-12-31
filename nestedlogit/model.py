@@ -770,6 +770,22 @@ class NestedLogitModel(ModelBase):
                     )
         return classes
 
+    def _columns_behind(self, exog_name):
+        """The columns of the user's table that exog_name is made from."""
+        return [exog_name]
+
+    def _fitted_table(self):
+        """The table for predict, and the number of choices in each row."""
+        size = self.data.max_rows
+        # get_data can use the same memory again
+        rows = [
+            self.data.get_data(i, min(i + size, self.nobs)).copy()
+            for i in range(0, self.nobs, size)
+        ]
+        df = pd.DataFrame(np.concatenate(rows), columns=self.data_names)
+        counts = df[self.endog_names].sum(axis=1).to_numpy()
+        return df[self.exog_names], counts
+
     def _rows_used(self, rows, classes):
         """Whether any of these classes is available. Empty means always."""
         if not classes or not classes <= set(self.availability_vars):
