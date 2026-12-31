@@ -3,6 +3,7 @@
 Published numbers are from the documentation of R packages:
 HC: mlogit 2.0-0, vignette e2.nlogit
 Yogurt: logitr 1.2.0, vignette basic_usage
+Heating: mlogit 2.0-0, vignette e1.mlogit
 """
 import numpy as np
 import pytest
@@ -21,6 +22,11 @@ def hc():
 @pytest.fixture
 def yogurt():
     return run_notebook("yogurt")[0]
+
+
+@pytest.fixture
+def heating():
+    return run_notebook("heating")[0]
 
 
 def choices(names, alternatives, column):
@@ -226,3 +232,110 @@ def test_yogurt_units_do_not_matter(yogurt):
     assert new["value"] == pytest.approx(100 * old["value"], rel=1e-5)
     assert new["std_err"] == pytest.approx(100 * old["std_err"], rel=1e-4)
     assert result.llf == pytest.approx(yogurt["result"].llf, abs=1e-7)
+
+
+# Heating: ordinary logit
+
+
+def test_heating_data(heating):
+    assert heating["data"].shape == (900, 21)
+    assert heating["data"].notna().all().all()
+
+
+@pytest.mark.parametrize(
+    "model, name, value, std_err",
+    [
+        ("costs_only", "b_ic", -0.0062319, 0.0003528),
+        ("costs_only", "b_oc", -0.0045801, 0.0003222),
+        ("result", "a_ec", 1.6588459, 0.4484194),
+        ("result", "a_er", 1.8534370, 0.3619551),
+        ("result", "a_gc", 1.7109793, 0.2267421),
+        ("result", "a_gr", 0.3082633, 0.2065922),
+        ("result", "b_ic", -0.0015332, 0.0006209),
+        ("result", "b_oc", -0.0069964, 0.0015541),
+    ],
+)
+def test_heating_estimates(heating, model, name, value, std_err):
+    ours = heating[model].estimates.loc[name]
+    assert ours["value"] == pytest.approx(value, rel=1e-5, abs=1e-7)
+    assert ours["std_err"] == pytest.approx(std_err, rel=1e-5, abs=1e-7)
+
+
+def heating_loglike(heating, fitted):
+    """The log-likelihood at the estimates, without nestedlogit."""
+    df, value = heating["data"], fitted.estimates["value"]
+    V = {
+        s: value.get("a_" + s, 0.0)
+        + value["b_ic"] * df["ic_" + s]
+        + value["b_oc"] * df["oc_" + s]
+        for s in heating["systems"]
+    }
+    probs = reference_probs(V, {}, {})
+    return reference_loglike(probs, choices(heating, V, "depvar"))
+
+
+def test_heating_loglike(heating):
+    assert heating["costs_only"].llf == pytest.approx(-1095.2, abs=0.05)
+    for fitted in (heating["costs_only"], heating["result"]):
+        assert fitted.converged
+        independent = heating_loglike(heating, fitted)
+        assert fitted.llf == pytest.approx(independent, abs=1e-8)
+
+
+def test_heating_worth_of_savings(heating):
+    for model, expected in {"costs_only": 0.7349453, "result": 4.563385}.items():
+        value = heating[model].estimates["value"]
+        worth = value["b_oc"] / value["b_ic"]
+        assert worth == pytest.approx(expected, rel=1e-5)
+
+
+SYSTEMS = ["hp", "ec", "er", "gc", "gr"]
+
+
+@pytest.mark.parametrize(
+    "column, shares",
+    [
+        ("today", [0.05555556, 0.07111111, 0.09333333, 0.63666667, 0.14333333]),
+        ("rebate", [0.06446230, 0.07045486, 0.09247026, 0.63064443, 0.14196814]),
+    ],
+)
+def test_heating_shares(heating, column, shares):
+    ours = heating["shares"].loc[SYSTEMS, column]
+    np.testing.assert_allclose(ours, shares, atol=1e-6)
+
+
+def test_heating_costs_only_shares(heating):
+    ours = heating["costs_only"].predict(heating["data"]).mean()[SYSTEMS]
+    published = [0.08718915, 0.10413057, 0.05141477, 0.51695653, 0.24030898]
+    np.testing.assert_allclose(ours, published, atol=1e-6)
+
+
+def test_heating_base_system_does_not_matter(heating):
+    """Compared with gas in each room; also the answer to exercise 1."""
+    utilities = {
+        s: utility if s == "gr" else f"a_{s} + {utility}"
+        for s, utility in heating["costs"].items()
+    }
+    result = nl.ChoiceModel(utilities, choice="depvar").fit(heating["data"])
+    published = {
+        "a_ec": 1.350582664,
+        "a_er": 1.545173687,
+        "a_gc": 1.402716023,
+        "a_hp": -0.308263280,
+        "b_ic": -0.001533153,
+        "b_oc": -0.006996368,
+    }
+    for name, value in published.items():
+        ours = result.estimates.loc[name, "value"]
+        assert ours == pytest.approx(value, rel=1e-5)
+
+
+def test_heating_income(heating):
+    """An effect of income for each system but one: exercise 2."""
+    utilities = {
+        s: utility if s == "hp" else f"{utility} + b_income_{s}*income"
+        for s, utility in heating["with_constants"].items()
+    }
+    result = nl.ChoiceModel(utilities, choice="depvar").fit(heating["data"])
+    gain = 2 * (result.llf - heating["result"].llf)
+    assert gain == pytest.approx(4.680, abs=6e-4)

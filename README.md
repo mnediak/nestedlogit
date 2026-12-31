@@ -30,6 +30,7 @@ and compare the results:
 
 - [Heating and cooling](notebooks/heating-cooling.ipynb): nested logit, 250 houses
 - [Yogurt](notebooks/yogurt.ipynb): ordinary logit, 2,412 purchases
+- [Heating](notebooks/heating.ipynb): ordinary logit and the value of savings, 900 houses
 
 Run `pip install ".[notebooks]" jupyterlab` and then `jupyter lab notebooks`. The data
 are not part of this package. Each notebook downloads its own from a fixed version of

@@ -18,7 +18,7 @@ def lines(text):
 
 
 def test_notebooks_are_found():
-    assert set(NAMES) >= {"heating-cooling", "yogurt"}
+    assert set(NAMES) >= {"heating", "heating-cooling", "yogurt"}
 
 
 @pytest.mark.parametrize("name", NAMES)
