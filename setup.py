@@ -19,5 +19,7 @@ setup(
     extras_require={
         "test": ["jinja2", "openpyxl", "pytest", "statsmodels>=0.14"],
         "examples": ["scikit-learn>=1.3", "statsmodels>=0.14"],
+        # to download and read the public data
+        "notebooks": ["pooch>=1.8", "rdata>=0.11.2"],
     },
 )
