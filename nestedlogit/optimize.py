@@ -84,7 +84,8 @@ def maximize(
     # Where the data do not determine the parameters, slope and curvature are
     # only rounding errors, and their ratio could be a huge step. The extra
     # curvature prevents that. It does not move the optimum.
-    rows, cols = map(np.array, lower.get_triplet())
+    # int, because there are none if no parameter changes anything
+    rows, cols = [np.array(i, dtype=int) for i in lower.get_triplet()]
     extra = EXTRA_CURVATURE * model._curvature_scale()[cols]
     extra[rows != cols] = 0.0
     flat = model._flat_directions()[rows, cols]

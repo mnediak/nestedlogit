@@ -180,3 +180,15 @@ def test_null_model_does_not_warn_about_its_own_constants(travel):
         result.use_fit_null(ipopt_options=QUIET)
     n = df[["air", "train", "car"]].sum().to_numpy()
     assert result.llnull == pytest.approx((n * np.log(n / n.sum())).sum())
+
+
+@pytest.mark.parametrize(
+    "spec", [{"hinc": MODES}, {None: MODES}], ids=["income", "constant"]
+)
+def test_only_coefficient_changes_nothing(travel, spec):
+    """Nothing in the model differs between the alternatives."""
+    result = fit(travel, {}, {"b": spec}, ["b"])
+    assert result.converged and result.num_estimated == 0
+    assert result.llf == pytest.approx(-210 * np.log(4))
+    assert not result.model.hessian(result.params).any()
+    assert "do not determine these parameters: b" in result.summary()

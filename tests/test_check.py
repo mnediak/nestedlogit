@@ -246,3 +246,12 @@ def test_unavailable_with_very_low_utilities(nests):
     # nothing known about availability: no answer
     unknown = model.predict(params, df[:1].assign(ok=np.nan))
     assert unknown.isna().all(axis=None)
+
+
+@pytest.mark.parametrize("term", ["b*hinc", "b"])
+def test_nothing_differs_between_the_alternatives(data, capsys, term):
+    model = nl.ChoiceModel({m: term for m in MODES}, choice="choice")
+    text = checked(model, data, capsys)
+    assert "No data of this kind can determine ['b']" in text
+    with pytest.warns(UserWarning, match="do not determine .*b"):
+        assert model.fit(data).undetermined == ["b"]

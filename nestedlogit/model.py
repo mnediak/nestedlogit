@@ -234,7 +234,10 @@ class ModelBase:
             Hnz, params, center=center
         )
         indptr, indices = Hsp.get_ccs()
-        res = scipy.sparse.csc_matrix((Hdata.flatten(), indices, indptr))
+        # without the shape, SciPy can't read a matrix that is all zero
+        res = scipy.sparse.csc_matrix(
+            (Hdata.flatten(), indices, indptr), shape=Hsp.shape
+        )
         if not tril:
             res += res.T - scipy.sparse.diags(res.diagonal(), format="csc")
         return res if sparse_out else res.toarray()
