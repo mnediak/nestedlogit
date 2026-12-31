@@ -57,6 +57,7 @@ class ModelBase:
         made_again = (
             "_loglike_casadi_funcs",
             "_row_buffers",
+            "_logsum_casadi",
             "_probs_casadi",
             "nestspec",
         )
@@ -786,6 +787,10 @@ class NestedLogitModel(ModelBase):
         counts = df[self.endog_names].sum(axis=1).to_numpy()
         return df[self.exog_names], counts
 
+    def _fitted_labels(self):
+        """The row labels of _fitted_table, or None if they are not known."""
+        return None
+
     def _rows_used(self, rows, classes):
         """Whether any of these classes is available. Empty means always."""
         if not classes or not classes <= set(self.availability_vars):
@@ -1112,6 +1117,23 @@ class NestedLogitModel(ModelBase):
         f = self.nestspec.loglike()
         H, g = ad.hessian(f, params)
         return params, data_row, f, g, H
+
+    @cached_property
+    def _logsum_casadi(self):
+        """Expected utility of the best alternative, up to a constant."""
+        params = ad.SX.sym("p", self.num_params)
+        exog_row = ad.SX.sym("x", len(self.exog_names))
+        tmp = {name: i for i, name in enumerate(self.exog_names)}
+        data_row = [
+            exog_row[tmp[n]] if n in tmp else 0.0 for n in self.data_names
+        ]
+        self.load_nestspec(params, data_row)
+        return ad.Function(
+            "s",
+            [params, exog_row],
+            [self.nestspec.root.utility],
+            self.casadi_function_opts,
+        )
 
     @cached_property
     def _probs_casadi(self):

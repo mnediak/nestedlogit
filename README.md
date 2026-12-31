@@ -24,5 +24,8 @@ export it and predict with it.
 [Using the results](docs/using-results.md) shows how demand responds to a price, and
 where lost customers go.
 
+[Amounts of money, and choosing a model](docs/money-and-comparison.md) shows what people
+would pay, what a change costs them, and which of two models to prefer.
+
 ### How to run the examples
 Run `pip install ".[examples]"` and then `python examples/mnlogit.py`.

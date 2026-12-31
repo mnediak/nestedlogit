@@ -3,7 +3,7 @@ import pandas as pd
 import scipy.stats
 import warnings
 
-from . import substitution
+from . import comparison, money, substitution
 
 
 class ModelResults:
@@ -179,6 +179,41 @@ class ModelResults:
         data, total_counts: as in elasticities.
         """
         return substitution.diversion(self, variable, data, total_counts)
+
+    def willingness_to_pay(self, cost, alpha=0.05):
+        """
+        What people would pay for one more unit of what each coefficient
+        multiplies, in the unit of the cost. Negative: what they would pay to
+        avoid it. For a constant, what the alternative itself is worth to
+        them. DataFrame with a row for each other coefficient: value,
+        std_err (delta method) and the confidence limits, lower and upper.
+
+        cost: name of the coefficient of the cost, such as "b_cost".
+        """
+        return money.willingness_to_pay(self, cost, alpha)
+
+    def consumer_surplus(self, after, cost, before=None):
+        """
+        What a change is worth to each person, in the unit of the cost, on
+        average over what the model leaves out. Negative if they lose. Series
+        with a value for each row; its mean is the average person.
+
+        after: the table after the change, as in predict.
+        cost: name of the coefficient of the cost, such as "b_cost".
+        before: the same people before it. None means the data of the fit.
+        """
+        return money.consumer_surplus(self, after, cost, before)
+
+    def compare(self, other, names=("first", "second")):
+        """
+        Compares this result with another fit to the same choices. Print the
+        answer, or use its table, statistic, df and p_value. There is a
+        likelihood-ratio test only if one model is a special case of the
+        other; if not, notes says why.
+
+        names: what to call this model and the other one.
+        """
+        return comparison.compare(self, other, names)
 
     def __repr__(self):
         return self.summary()

@@ -27,6 +27,7 @@ def lines(text):
 def test_pages_are_found():
     names = {page.name for page in PAGES}
     assert names >= {
+        "money-and-comparison.md",
         "preparing-data.md",
         "reading-results.md",
         "using-results.md",

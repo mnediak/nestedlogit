@@ -48,6 +48,9 @@ class WrittenModel(NestedLogitModel):
     def _fitted_table(self):
         return self._table, super()._fitted_table()[1]
 
+    def _fitted_labels(self):
+        return self._table.index
+
     def _with_expressions(self, df):
         new = {text: formula.evaluate(text, df) for text in self.expressions}
         return pd.concat([df, pd.DataFrame(new, index=df.index)], axis=1)

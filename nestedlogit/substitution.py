@@ -13,7 +13,7 @@ from .util import name_hint
 STEP = 1e-5
 
 
-def _users(model):
+def attribute_users(model):
     """Dict, each entry is (column: classes whose utility uses it)."""
     users = {}
     for name, classes in model._attribute_classes().items():
@@ -24,7 +24,7 @@ def _users(model):
 
 def _find_columns(model, variable):
     """The columns that variable stands for. See ModelResults.elasticities."""
-    known = list(_users(model))
+    known = list(attribute_users(model))
     if isinstance(variable, str):
         ends = [f"{variable}_{name}" for name in model.classes]
         columns = [name for name in ends if name in known]
@@ -53,6 +53,17 @@ def _find_columns(model, variable):
     return columns
 
 
+def check_predictable(values, when=""):
+    """values: a row for each row of the data, NaN if there is no answer."""
+    bad = np.flatnonzero(np.isnan(values).any(axis=1))
+    if len(bad):
+        raise ValueError(
+            f"Cannot predict {len(bad)} row(s), first row {bad[0]}{when}: a "
+            "needed value is missing or impossible, or no alternative is "
+            "available"
+        )
+
+
 class _Demand:
     """The demand for each alternative, and how it changes with a column."""
 
@@ -75,13 +86,7 @@ class _Demand:
         demand = self.model.predict(
             self.params, df, total_counts=self.total_counts
         ).to_numpy()
-        bad = np.flatnonzero(np.isnan(demand).any(axis=1))
-        if len(bad):
-            raise ValueError(
-                f"Cannot predict {len(bad)} row(s), first row {bad[0]}{when}: "
-                "a needed value is missing or impossible, or no alternative "
-                "is available"
-            )
+        check_predictable(demand, when)
         return demand.sum(axis=0)
 
     def values(self, column):
@@ -176,7 +181,7 @@ def elasticities(result, variable, data, total_counts):
 def diversion(result, variable, data, total_counts):
     model = result.model
     columns = _find_columns(model, variable)
-    users = _users(model)
+    users = attribute_users(model)
     for column in columns:
         if len(users[column]) > 1:
             names = [c for c in model.classes if c in users[column]]
