@@ -814,6 +814,14 @@ class NestedLogitModel(ModelBase):
         """The row labels of _fitted_table, or None if they are not known."""
         return None
 
+    def _table_slips(self, data):
+        """Messages about a table for predict that is probably a mistake."""
+        return []
+
+    def _surplus_slips(self, after, before):
+        """The same for consumer_surplus."""
+        return []
+
     def _rows_used(self, rows, classes):
         """Whether any of these classes is available. Empty means always."""
         if not classes or not classes <= set(self.availability_vars):

@@ -8,7 +8,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from . import formula
+from . import formula, slips
 from .data import (
     AbstractModelData,
     SimpleModelData,
@@ -37,7 +37,13 @@ class WrittenModel(NestedLogitModel):
         """expressions: the attributes that are not columns of df."""
         self.expressions = list(expressions)
         super().__init__(self._with_expressions(df), *args, **kwargs)
-        self._table = df[self._needed_columns()]
+        used = self._needed_columns()
+        self._table = df[used]
+        self._table_columns = list(df.columns)
+        # not the data themselves, which can be large
+        self._unused = slips.fingerprints(
+            df, [c for c in df.columns if c not in used]
+        )
 
     def _needed_columns(self):
         behind = [self._columns_behind(name) for name in self.exog_names]
@@ -53,6 +59,29 @@ class WrittenModel(NestedLogitModel):
 
     def _fitted_labels(self):
         return self._table.index
+
+    def _table_slips(self, data):
+        used = self._needed_columns()
+        return slips.misspelt_columns(
+            data, self._table_columns, used
+        ) or slips.ignored_changes(data, self._table, self._unused, used)
+
+    def _surplus_slips(self, after, before):
+        used = self._needed_columns()
+        before = self._table if before is None else before
+        found = [
+            message
+            for table in (after, before)
+            for message in slips.misspelt_columns(
+                table, self._table_columns, used
+            )
+        ]
+        if not found and slips.same_values(after, before, used):
+            found = [
+                "The two tables are the same in every column that the model "
+                f"uses, so the surplus is 0. It uses {used}"
+            ]
+        return list(dict.fromkeys(found))
 
     def _with_expressions(self, df):
         new = {text: formula.evaluate(text, df) for text in self.expressions}
@@ -296,10 +325,30 @@ class ChoiceModel:
                 choice=None if separate else choice,
             )
 
-    def _doubts(self, model, df):
+    def _terms_by_alternative(self, model):
+        """The coefficients as opposite_signs takes them, no constants."""
+        found = {}
+        for coef, spec in model.coefs.items():
+            for text, names in spec.items():
+                if text is None:
+                    continue
+                sign, columns = 1, [text]
+                if text in model.expressions:
+                    tree = formula.parse(text)
+                    sign, columns = formula.sign(tree), formula.names(tree)
+                if not columns:
+                    continue
+                for name in names:
+                    found.setdefault(coef, []).extend(
+                        (a, sign, columns) for a in self._members(name)
+                    )
+        return found
+
+    def _doubts(self, model, df, all_of_them=False):
         """
         Things that are allowed but are probably mistakes.
         model: from build(df).
+        all_of_them: also those that are often meant, for check.
         """
         columns = list(df.columns)
         doubts = []
@@ -330,6 +379,13 @@ class ChoiceModel:
                         f"{elsewhere}) are separate coefficients. If they "
                         "should be the same, correct the name"
                     )
+        found = self._terms_by_alternative(model)
+        doubts += slips.opposite_signs(found)
+        copied = slips.other_columns(found, self.alternatives, columns)
+        doubts += copied.values()
+        if all_of_them:
+            forgotten = slips.left_out(found, self.alternatives, df)
+            doubts += [m for c, m in forgotten.items() if c not in copied]
         chosen = model.data.data[model.endog_names].sum()
         doubts += [
             f"Nobody chose {name_hint(name, self.nests)}, so the data say "
@@ -412,7 +468,8 @@ class ChoiceModel:
             print("Correct this, then run check again:")
             print(self._bullets(str(error).split("\n")))
             return
-        doubts = [str(w.message) for w in caught] + self._doubts(model, df)
+        doubts = [str(w.message) for w in caught]
+        doubts += self._doubts(model, df, all_of_them=True)
         unknown = self._undetermined(model, df)
         if unknown:
             doubts.append(

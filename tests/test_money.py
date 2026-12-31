@@ -286,6 +286,7 @@ def test_people_who_like_a_high_cost(data, nested):
 
 
 def test_warnings(data, nested):
+    data = data.assign(gc_air=data["gc_air"] + 1)
     weak = with_params(nested, b_cost=-0.004)
     for call in both(weak, data, "b_cost"):
         with pytest.warns(UserWarning, match="interval of 'b_cost' includes"):

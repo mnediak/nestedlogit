@@ -104,7 +104,8 @@ def test_expressions_match_an_independent_formula(data):
     changes = {
         "air": "a_air - gc*log(gc_air) + (ttme + tinc*(hinc - 30)/10)*ttme_air"
     }
-    result = written(changes).fit(data)
+    with pytest.warns(UserWarning, match="'gc' is added .* but subtracted"):
+        result = written(changes).fit(data)
     new = data.assign(gc_air=data["gc_air"] * 1.1)
     p = result.estimates["value"]
     V = {

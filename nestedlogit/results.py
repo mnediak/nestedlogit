@@ -213,7 +213,14 @@ class ModelResults:
         total_counts: number of choices in each row, to get numbers of choices
             instead of probabilities.
         """
-        return self.model.predict(self.params, exog, which, total_counts)
+        table = self.model.predict(self.params, exog, which, total_counts)
+        self._warn(self.model._table_slips(exog))
+        return table
+
+    @staticmethod
+    def _warn(messages):
+        for message in messages:
+            warnings.warn(message, stacklevel=3)
 
     def elasticities(self, variable, data=None, total_counts=None):
         """
@@ -232,7 +239,10 @@ class ModelResults:
         market only if the table represents it. Use a table with one row for
         the elasticities of one person.
         """
-        return substitution.elasticities(self, variable, data, total_counts)
+        table = substitution.elasticities(self, variable, data, total_counts)
+        if data is not None:
+            self._warn(self.model._table_slips(data))
+        return table
 
     def diversion(self, variable, data=None, total_counts=None):
         """
@@ -245,7 +255,10 @@ class ModelResults:
             "cost_car". Each column must belong to one alternative.
         data, total_counts: as in elasticities.
         """
-        return substitution.diversion(self, variable, data, total_counts)
+        table = substitution.diversion(self, variable, data, total_counts)
+        if data is not None:
+            self._warn(self.model._table_slips(data))
+        return table
 
     def willingness_to_pay(self, cost, alpha=0.05):
         """
@@ -269,7 +282,9 @@ class ModelResults:
         cost: name of the coefficient of the cost, such as "b_cost".
         before: the same people before it. None means the data of the fit.
         """
-        return money.consumer_surplus(self, after, cost, before)
+        surplus = money.consumer_surplus(self, after, cost, before)
+        self._warn(self.model._surplus_slips(after, before))
+        return surplus
 
     def compare(self, other, names=("first", "second")):
         """

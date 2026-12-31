@@ -84,6 +84,17 @@ def names(tree):
     return [n for part in ast.iter_child_nodes(tree) for n in names(part)]
 
 
+def sign(tree):
+    """-1 if a minus or a negative number is in front of the rest, or 1."""
+    if isinstance(tree, ast.UnaryOp):
+        minus = isinstance(tree.op, ast.USub)
+        return sign(tree.operand) * (-1 if minus else 1)
+    if isinstance(tree, ast.BinOp):
+        if isinstance(tree.op, (ast.Mult, ast.Div)):
+            return sign(tree.left) * sign(tree.right)
+    return 1
+
+
 def evaluate(text, df):
     """
     The value of an expression of columns for each row of df, as a float
