@@ -22,7 +22,7 @@ Read the pages in order, or go to the question that you have:
 9. [Reference](reference.md): every function and its arguments.
 
 For a course, there are also three notebooks with exercises:
-[Who gains when the train gets dearer?](../notebooks/1-substitution.ipynb),
+[Who gains when train fares go up?](../notebooks/1-substitution.ipynb),
 [Is the bus a closer rival than the plane?](../notebooks/2-nested-logit.ipynb) and
 [From demand to decisions](../notebooks/3-decisions.ipynb).
 Two optional ones are for courses in analytics:

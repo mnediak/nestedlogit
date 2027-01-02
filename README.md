@@ -54,10 +54,12 @@ is new.
 
 ## Tutorials
 
-Three notebooks for a course, in this order. Each asks a business question, lets you
-predict the answer before you see it, and ends with exercises:
+Three notebooks for a course, in this order. They need no programming experience. Each
+answers a business question in small steps, with an explanation for every piece of code.
+You predict the answer before you see it, and change the code yourself. The exercises at
+the end have blanks to fill in, hints, and a cell that checks your work:
 
-1. [Who gains when the train gets dearer?](notebooks/1-substitution.ipynb) Logit, and
+1. [Who gains when train fares go up?](notebooks/1-substitution.ipynb) Logit, and
    where lost customers go.
 2. [Is the bus a closer rival than the plane?](notebooks/2-nested-logit.ipynb) Nests, and
    how to test them.
@@ -73,8 +75,8 @@ derivatives and NumPy:
    promises, and what it doesn't.
 
 Each has a link that opens it in Google Colab. Or download the file and open it in
-Jupyter. The first cell has the line that installs the package. The notebooks have no
-stored results, because students should predict first.
+Jupyter. The first code cell installs the package. The notebooks have no stored results,
+because students should predict first.
 
 ## Published models
 
