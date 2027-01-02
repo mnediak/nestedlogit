@@ -9,7 +9,13 @@ import scipy.optimize
 
 import nestedlogit as nl
 
-from notebook_runner import NOTEBOOKS, TUTORIALS, cells, run_notebook
+from notebook_runner import (
+    GUIDED,
+    NOTEBOOKS,
+    TUTORIALS,
+    cells,
+    run_notebook,
+)
 from reference import MODES, reference_probs
 
 COLAB = "https://colab.research.google.com/github/mnediak/nestedlogit/"
@@ -55,6 +61,8 @@ def test_every_part_is_there(name):
     everything = "\n".join(texts(name))
     assert "**A common mistake**" in everything
     assert "## What to remember" in everything
+    if name in GUIDED:  # see test_guided.py
+        return
     exercises = last.split("## Try it yourself")[1]
     kinds = re.findall(r"^\d\. \*\*(\w+)\.\*\*", exercises, re.M)
     assert kinds == ["Read", "Change", "Change", "Decide"]
@@ -73,7 +81,8 @@ def test_predictions_come_just_before_the_answer(name):
 
 
 def test_needs_only_the_package(name):
-    code = "\n".join(code for code, _ in cells(name))
+    raw_code = "\n".join(code for code, _ in cells(name))
+    code = re.sub(r"^%pip", "# %pip", raw_code, flags=re.M)
     used = {
         alias.name.split(".")[0]
         for node in ast.walk(ast.parse(code))
@@ -81,7 +90,7 @@ def test_needs_only_the_package(name):
         for alias in node.names
     }
     assert used <= {"numpy", "pandas", "nestedlogit"}
-    install = re.findall(r"^# (%pip install .*)$", code, re.M)
+    install = re.findall(r"^#? ?(%pip install .*)$", raw_code, re.M)
     page = NOTEBOOKS.parent / "docs" / "first-model.md"
     assert len(install) == 1
     assert install[0] in page.read_text(encoding="utf-8")
@@ -129,7 +138,7 @@ def test_substitution():
     rivals = table["change in %"].drop("train")
     assert np.ptp(rivals) < 1e-9 and rivals.min() > 0
     numbers = data.columns.drop("choice")
-    change = (names["dearer"][numbers] - data[numbers]).sum()
+    change = (names["higher_fare"][numbers] - data[numbers]).sum()
     assert change.drop("gc_train").eq(0).all()
     assert change["gc_train"] == 10 * len(data)
 
@@ -161,8 +170,8 @@ def test_nested_logit():
     p_value = names["nested"].compare(names["logit"]).p_value
     says(
         "2-nested-logit",
-        f"logit sent about {fly['logit']} of every 100",
-        f"Logit sent {fly['logit']} of 100",
+        f"predicted that about {fly['logit']} of every 100",
+        f"The logit model sent {fly['logit']} of every 100",
         f"about {fly['nested']} instead of {fly['logit']}",
         f"about {1000 * p_value:.0f} in 1,000",
     )
@@ -194,9 +203,10 @@ def test_fare():
     found = profits.idxmax()
     says(
         "3-decisions",
-        f"Logit recommends {found['logit']} dollars more, "
-        f"the nested model {found['nested']}.",
+        f"raising the fare by {found['logit']} dollars, "
+        f"and the nested model by {found['nested']}.",
         f"charge {found['nested']} dollars more?",
+        f"almost as much as a rise of {found['nested']},",
     )
     for name, result in names["models"].items():
 
@@ -217,7 +227,7 @@ def test_fare():
     says(
         "3-decisions",
         f"would cost {lost:.0f}% of the profit",
-        f"was worth {lost:.0f}% of the profit",
+        f"it was worth {lost:.0f}% of the profit",
         f"The average fare is about {fare:.0f} dollars",
     )
     assert found["nested"] > fare
@@ -241,7 +251,7 @@ def test_bus():
     lost = bus.loc["lost if it stops"].round().astype(int)
     says(
         "3-decisions",
-        f"Only {lost['logit']} dollars in logit, "
+        f"only {lost['logit']} dollars in the logit model, "
         f"and {lost['nested']} in the nested model",
         f"between {lost['nested']} and {lost['logit']} dollars",
         f"about {bus.loc['bus earns'].mean().round(-1):.0f} dollars",

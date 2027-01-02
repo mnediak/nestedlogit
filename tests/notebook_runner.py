@@ -18,8 +18,15 @@ TUTORIALS = [
     "4-from-scratch",
     "5-estimation",
 ]
+# these three are for beginners: numbered steps, and exercises with blanks
+GUIDED = TUTORIALS[:3]
 # this one causes warnings on purpose; in the others, a warning is a fault
 WITH_WARNINGS = ["5-estimation"]
+
+
+def skipped(code):
+    """Exercises with blanks wait for the student, and %pip needs Jupyter."""
+    return "____" in code or "\n%pip " in code or "to check exercise" in code
 
 
 def cells(name):
@@ -43,6 +50,9 @@ def _run(name):
             warnings.simplefilter("ignore")
         for code, _ in cells(name):
             out = io.StringIO()
+            if skipped(code):
+                printed.append("")
+                continue
             with contextlib.redirect_stdout(out):
                 exec(code, names)
             printed.append(out.getvalue())
